@@ -24,3 +24,4 @@ report/*.log
 report/*.out
 report/*.toc
 report/*.synctex.gz
+fpga/c5_pin_model_dump.txt
