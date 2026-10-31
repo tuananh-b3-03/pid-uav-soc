@@ -26,21 +26,22 @@ Kết quả ra `results/` (CSV) và `results/plots/` (PNG).
 | --- | --- | --- |
 | `model/fixed.py` | Số học Q16.16 / Q1.31 bit-accurate (nhân, làm tròn, bão hòa, hex I/O) | Xong, 14 test pass |
 | `model/test_fixed.py` | pytest; các ca biên ở đây = directed vector cho `tb_q_mul.v` Tuần 5 | Xong |
-| `model/plant.py` | Motor lag + vật rắn 1 trục + gyro (nhiễu, lượng tử 16.4 LSB per deg/s) | **Tham số giữ chỗ** |
+| `model/plant.py` | Motor lag + vật rắn 1 trục + gyro (nhiễu, lượng tử 16.4 LSB per deg/s) | Plant tham chiếu 3DR Iris (PX4 SITL), nguồn ở `docs/spec.md` mục 3 |
 | `model/pid_float.py` | PID float đúng phương trình phần cứng (D on measurement, clamping anti-windup) | Xong |
 | `model/run_w1_step.py` | Mô phỏng vòng kín 3 trục, đo rise/overshoot/settle, vẽ đồ thị | Xong |
 | `model/tune_w1.py` | Grid search gain, ưu tiên Kp nhỏ nhất đạt chỉ tiêu | Xong |
+| `model/sweep_plant.py` | Quét J, τ_m, k_u × {0.5, 1, 1.5}: độ bền gain danh định, `--retune` để tune lại từng plant, kiểm dải Q16.16 | Xong (81/81 plant đạt sau tune lại) |
 | `docs/spec.md` | Template đặc tả: checklist audit SoC, REQ-01…07, tham số plant | **Cần điền** |
 
 ## Tuần 1 — việc của bạn
 
 1. Điền `docs/spec.md` mục 1 (audit SoC) bằng cách đọc RTL lõi và chạy Quartus trên SoC hiện tại.
-2. Tìm tham số vật lý thật (J, τ_m, k_u, nhiễu gyro), ghi nguồn vào `docs/spec.md` mục 3, sửa `DEFAULT_AXES` trong `model/plant.py`.
+2. Plant tham chiếu (J, τ_m, k_u, nhiễu gyro) lấy từ 3DR Iris PX4 SITL, nguồn ở `docs/spec.md` mục 3, `DEFAULT_AXES` trong `model/plant.py`. Đổi khung → sửa ở đó rồi tune lại.
 3. `python model/tune_w1.py roll` (và pitch, yaw) → chép gain vào `GAINS` trong `model/run_w1_step.py`.
 4. `python model/run_w1_step.py` → cả 3 trục PASS; `results/plots/w1_step_float.png` là deliverable Tuần 1.
 5. Commit, gắn tag `w1-done`.
 
-Gain hiện tại chỉ đúng với plant giữ chỗ. Đuôi tiến chậm về setpoint sau overshoot là do Ki nhỏ (Ti = Kp/Ki ≈ 0.5 s); tune lại khi có plant thật.
+Gain hiện tại tune cho plant tham chiếu 3DR Iris. Đuôi tiến chậm về setpoint sau overshoot là do Ki nhỏ (Ti = Kp/Ki ≈ 0.5 s). PID engine không phụ thuộc plant: đổi khung chỉ cần tune lại gain (`python model/sweep_plant.py --retune`).
 
 ## Quy ước bất biến
 

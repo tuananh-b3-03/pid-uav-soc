@@ -4,47 +4,52 @@
 
 ## 1. Baseline audit SoC hiện có
 
+SoC hiện tại: lõi RV32I 5 tầng viết mới (`rtl/core/`) + `rtl/soc_top.v`, wrapper board `fpga/de10_standard_top.v`.
+
 ### 1.1 Memory map hiện tại
 
 | Vùng | Địa chỉ bắt đầu | Kích thước | File RTL giải mã | Ghi chú |
 | --- | --- | --- | --- | --- |
-| IMEM | TODO | TODO | TODO | Harvard hay unified? |
-| DMEM | TODO | TODO | TODO | |
-| UART | TODO | TODO | TODO | Có RX FIFO không? Bộ chia baud tính thế nào? |
-| I2C | TODO | TODO | TODO | |
-| GPIO | TODO | TODO | TODO | Chưa có → thêm ở Tuần 3 |
-| CYC_CNT | (đề xuất) | 4 B | `rtl/periph/cyc_cnt.v` | Tuần 3 |
-| **PID_BASE** | **(chọn vùng trống)** | **256 B** | `rtl/pid/pid_mmio.v` | Căn lề 256 B |
+| IMEM | 0x0000_0000 | 16 KB (4096 × 32) | `rtl/soc_top.v` (`sel_imem`), `rtl/periph/imem.v` | Harvard. ROM 2 cổng M10K: cổng fetch + cổng dữ liệu chỉ đọc (`.rodata`, ảnh nạp `.data`). Ghi bị bỏ qua |
+| DMEM | 0x0001_0000 | 16 KB (4096 × 32) | `rtl/soc_top.v` (`sel_dmem`), `rtl/periph/dmem.v` | 4 bank 4096 × 8 trong M10K, có byte strobe. Stack top 0x0001_4000 |
+| UART | 0x0002_0100 | 16 B (TXDATA, RXDATA, STATUS, BAUDDIV) | `rtl/soc_top.v` (`sel_uart`), `rtl/periph/uart.v` | Không có FIFO: 1 thanh ghi giữ TX + 1 byte RX (cờ overrun). BAUDDIV = số chu kỳ/bit, reset = round(50 MHz / 115200) = 434 |
+| I2C | — | — | — | Chưa có trong SoC mới |
+| GPIO | 0x0002_0140 | 8 B (GPIO_OUT, GPIO_IN) | `rtl/soc_top.v` (`sel_gpio`, khối GPIO inline) | 10 bit ra → LEDR, 10 bit vào ← SW (đồng bộ 2 FF) |
+| CYC_CNT | 0x0002_0150 | 8 B (CYC_LO, CYC_HI) | `rtl/periph/cyc_cnt.v` | Đã có: bộ đếm 64 bit; đọc LO chụp HI; ghi LO = xóa |
+| **PID_BASE** | **0x0002_0000** | **256 B** | `rtl/soc_top.v` (`sel_pid`) → `rtl/pid/pid_mmio.v` (module `pid_mmio`) | Căn lề 256 B. Bật bằng macro `PID_MMIO_PRESENT`; nếu không, 64 thanh ghi scratch trả lời |
+
+Vùng không ánh xạ: ghi bị bỏ qua, đọc trả 0, không stall.
 
 ### 1.2 Giao thức bus dữ liệu (MEM stage ↔ ngoại vi)
 
 | Câu hỏi | Trả lời (đọc từ RTL) |
 | --- | --- |
-| Tên các tín hiệu (addr, wdata, we, re, be/size, rdata, ready…) | TODO |
-| Read là combinational (rdata trong cùng chu kỳ) hay registered (+1 chu kỳ)? | TODO |
-| MEM stage có stall khi `ready = 0` không? | TODO |
-| `sb`/`sh` xử lý thế nào (byte enable)? | TODO |
-| Load-use hazard với load từ vùng MMIO có được stall đúng không? | TODO |
-| Reset: đồng bộ hay bất đồng bộ, tích cực mức nào? | TODO |
+| Tên các tín hiệu (addr, wdata, we, re, be/size, rdata, ready…) | `dmem_addr[31:0]` (địa chỉ byte), `dmem_wdata[31:0]` (đã căn lane), `dmem_wstrb[3:0]`, `dmem_we`, `dmem_re`, `dmem_rdata[31:0]` (cả word), `dmem_ready`. Phía slave PID: `sel, we, re, addr[7:0], wdata, wstrb, rdata, ready` |
+| Read là combinational (rdata trong cùng chu kỳ) hay registered (+1 chu kỳ)? | Registered (+1): `rdata` hợp lệ ở chu kỳ ngay sau cạnh clock chấp nhận yêu cầu (`DMEM_SYNC_READ = 1`). Mux đọc trong `soc_top` chọn theo `rsel_q` lưu tại cạnh chấp nhận |
+| MEM stage có stall khi `ready = 0` không? | Có: `hazard_unit` đóng băng PC, IF/ID, ID/EX, EX/MEM và chèn bubble vào MEM/WB. Yêu cầu được giữ ổn định tới cạnh có `ready = 1`; ghi có hiệu lực tại cạnh đó. Hiện chỉ vùng PID được hạ `ready` |
+| `sb`/`sh` xử lý thế nào (byte enable)? | Lõi tự căn dữ liệu: SB → `wdata = {4{byte}}`, `wstrb = 0001 << addr[1:0]`; SH → `wdata = {2{half}}`, `wstrb = 1100/0011` theo `addr[1]`. Load: lõi nhận cả word rồi tự chọn byte/half + mở rộng dấu ở WB. Truy cập lệch (misaligned) không trap |
+| Load-use hazard với load từ vùng MMIO có được stall đúng không? | Có: phát hiện ở ID (load ở EX, lệnh phụ thuộc ở ID) → 1 bubble, không phân biệt vùng địa chỉ; nếu slave hạ `ready`, stall bộ nhớ được cộng thêm. Đã kiểm bằng regression ngẫu nhiên với `ready` ngẫu nhiên |
+| Reset: đồng bộ hay bất đồng bộ, tích cực mức nào? | Tích cực mức thấp, assert bất đồng bộ / nhả đồng bộ (bộ đồng bộ 2 FF trong `soc_top`); mọi flip-flop dùng `always @(posedge clk or negedge rst_n)`. Trên board: KEY[0]. Sau reset có 1 chu kỳ chờ fetch |
 
 ### 1.3 Khả năng của lõi
 
 | Hạng mục | Có / Không | Ghi chú |
 | --- | --- | --- |
-| Zicsr, `mcycle`/`rdcycle` | TODO | Không có → dùng `cyc_cnt.v` qua MMIO |
-| Ngắt ngoài (`mie`, `mip`, `mtvec`) | TODO | Không có → polling (đã dự trù) |
-| Trap khi gặp lệnh lạ (`mul`) | TODO | |
+| Zicsr, `mcycle`/`rdcycle` | Không | Dùng `cyc_cnt.v` qua MMIO (0x0002_0150) |
+| Ngắt ngoài (`mie`, `mip`, `mtvec`) | Không | Polling |
+| Trap khi gặp lệnh lạ (`mul`) | Không | Lệnh lạ (gồm `mul`), FENCE, ECALL, EBREAK chạy như NOP, không báo lỗi. Firmware phải build `-march=rv32i` (nhân/chia qua libgcc) |
+| Hazard / forwarding | Có | Forwarding EX/MEM, MEM/WB → EX; load-use 1 bubble; nhánh/nhảy giải quyết ở EX, phạt 2 chu kỳ khi nhảy |
 
 ### 1.4 Board và kết quả tổng hợp gốc
 
 | Hạng mục | Giá trị |
 | --- | --- |
-| Board / FPGA (họ, mã linh kiện) | TODO |
-| Clock vào | TODO MHz |
-| Số embedded multiplier 9-bit element có sẵn | TODO |
-| SoC hiện tại: LE / register / memory bit | TODO |
-| SoC hiện tại: fmax (Slow 85C) | TODO MHz |
-| Phiên bản Quartus / ModelSim / riscv gcc | TODO |
+| Board / FPGA (họ, mã linh kiện) | Terasic DE10-Standard, Cyclone V SX 5CSXFC6D6F31C6 |
+| Clock vào | 50 MHz (CLOCK_50, PIN_AF14) |
+| Số khối DSP có sẵn (Cyclone V) | 112 khối DSP độ chính xác biến đổi (Fitter: 0 / 112 đang dùng). Mỗi khối = 3 nhân 9×9, hoặc 2 nhân 18×19, hoặc 1 nhân 27×27; REQ-03 đo theo số khối DSP |
+| SoC hiện tại: LE / register / memory bit | 2,811 / 41,910 ALM (7 %); 3,879 register; 262,144 / 5,662,720 bit (32 / 553 M10K); 0 DSP; 27 / 499 pin |
+| SoC hiện tại: fmax (Slow 85C) | 63.35 MHz (Slow 1100mV 85C, CLOCK_50 ràng buộc 20 ns) |
+| Phiên bản Quartus / ModelSim / riscv gcc | Quartus Prime Lite 25.1std.0 Build 1129 / ModelSim - Intel FPGA Starter Edition 2020.1 (`modelsim_ase`) / xPack riscv-none-elf-gcc 15.2.0-1 |
 
 ## 2. Yêu cầu (REQ)
 
@@ -52,26 +57,52 @@
 | --- | --- | --- | --- | --- |
 | REQ-01 | Thời gian tính 3 kênh (không kể MMIO) | ≤ 100 chu kỳ | CYCLE_LAST + waveform | 6 |
 | REQ-02 | Kết quả bit-exact với Golden Model | 0 mismatch | Regression ModelSim + firmware self-test | 6, 8 |
-| REQ-03 | Tài nguyên nhân | 1 bộ nhân 32×32 (≤ 8 phần tử 9-bit) | Quartus fit report | 7 |
-| REQ-04 | fmax toàn SoC sau tích hợp | ≥ TODO MHz | TimeQuest, mọi timing model | 8 |
+| REQ-03 | Tài nguyên nhân | 1 bộ nhân 32×32 dùng chung, ≤ 3 khối DSP Cyclone V | Quartus Fitter: Total DSP Blocks | 7 |
+| REQ-04 | fmax toàn SoC sau tích hợp | ≥ 50 MHz (CLOCK_50; baseline 63.35 MHz) | TimeQuest, mọi timing model | 8 |
 | REQ-05 | CPU load PID @ 1 kHz | ≤ 1 % | Cycle counter end-to-end | 9 |
 | REQ-06 | Anti-windup, chống D-kick, giới hạn ra cấu hình được | Có, qua thanh ghi | Test F4 + HIL E2, E3 | 6, 11 |
 | REQ-07 | HIL vòng kín trùng bit với mô phỏng | 0 mismatch | `hil_host.py --backend fpga` vs `golden` | 10 |
 
-## 3. Tham số plant (rate loop)
+## 3. Plant tham chiếu (rate loop)
 
-Các giá trị trong `model/plant.py` hiện là **giá trị giữ chỗ**. Thay bằng số có nguồn.
+PID engine **không phụ thuộc plant**: gain là thanh ghi ghi lúc chạy, cùng phần cứng dùng cho mọi khung drone. Plant dưới đây là **giả định để kiểm chứng** (chọn gain demo, kiểm dải fixed-point, đóng vòng kín cho mục 4, REQ-06, REQ-07), **không phải số đo** của một drone cụ thể.
+
+**Khung tham chiếu:** quad 3DR Iris trong PX4 SITL Gazebo — [`PX4/PX4-SITL_gazebo-classic`](https://github.com/PX4/PX4-SITL_gazebo-classic), file `models/iris/iris.sdf.jinja` (commit `ab7dbc5`). Khối lượng 1.535 kg (base 1.5 + IMU 0.015 + 4 rotor × 0.005). Mọi tham số lấy từ cùng một model.
 
 | Tham số | Roll | Pitch | Yaw | Đơn vị | Nguồn |
 | --- | --- | --- | --- | --- | --- |
-| J (moment quán tính) | TODO | TODO | TODO | kg·m² | |
-| τ_m (lag motor/ESC) | TODO | TODO | TODO | s | |
-| k_u (mô-men / đơn vị PWM) | TODO | TODO | TODO | N·m / unit | |
-| Nhiễu gyro (RMS sau DLPF) | TODO | TODO | TODO | deg/s | Datasheet MPU-6050 |
+| J (moment quán tính) | 0.029125 | 0.029125 | 0.055225 | kg·m² | `iris.sdf.jinja`: `ixx`, `iyy`, `izz` của `base_link` |
+| τ_m (lag motor/ESC) | 0.025 | 0.025 | 0.025 | s | `timeConstantDown` = 0.025 (`timeConstantUp` = 0.0125); lấy giá trị chậm hơn cho bảo thủ |
+| k_u (mô-men / đơn vị PWM) | 7.877e-3 | 4.876e-3 | 2.251e-3 | N·m / µs | Suy ra, xem bên dưới |
+| Nhiễu gyro (RMS sau DLPF) | 0.05 | 0.05 | 0.05 | deg/s | Datasheet MPU-6050: Total RMS Noise, DLPF 100 Hz (cận dưới; khi motor quay nhiễu rung lớn hơn) |
+
+**Cách suy ra k_u** (tuyến tính hóa quanh hover):
+- `motorConstant` k_F = 5.84e-6 N/(rad/s)², `momentConstant` k_M = 0.06 m, `input_scaling` = 1000 → toàn dải PWM 1000 µs ↔ 0…1000 rad/s (1 rad/s per µs).
+- F_hover = m·g/4 = 3.765 N → ω_hover = √(F_hover/k_F) = 802.9 rad/s → dF/du = 2·k_F·ω_hover = 9.378e-3 N/µs mỗi motor.
+- Vị trí rotor (x, y) = (±0.13, ±0.22) và (±0.13, ±0.20) m. Giả định mixer cộng ±u µs vào PWM của mỗi motor:
+  roll k_u = Σ|y_i|·dF/du = 0.84·dF/du; pitch k_u = Σ|x_i|·dF/du = 0.52·dF/du; yaw k_u = 4·k_M·dF/du.
+- Nếu mixer của firmware chia u khác (ví dụ u/4 mỗi motor), k_u đổi theo cùng hệ số; gain tune lại tương ứng.
+
+**Quét plant** (`python model/sweep_plant.py --retune`, kết quả `results/sweep_plant.csv`): J, τ_m, k_u mỗi tham số × {0.5, 1.0, 1.5} → 27 plant/trục, 81 plant tổng.
+
+| Kết quả | Roll | Pitch | Yaw |
+| --- | --- | --- | --- |
+| Đạt mục 4 với gain danh định | 18/27 | 19/27 | 15/27 |
+| Đạt mục 4 sau khi chỉ tune lại gain | 27/27 | 27/27 | 27/27 |
+| Dải Kp cần dùng | 3.10 – 11.43 | 6.79 – 14.84 | 11.19 – 29.91 |
+| Dải Ki (1/s) | 6.2 – 22.9 | 13.6 – 29.7 | 22.4 – 93.6 |
+| Dải Kd (s) | 0 – 0.229 | 0 – 0.297 | 0 – 0.598 |
+
+- Không plant nào mất ổn định với gain danh định; các ca FAIL chậm hơn hoặc vọt lố quá ngưỡng (chủ yếu k_u × 0.5, J × 1.5).
+- Dải tín hiệu lớn nhất trên mọi plant: |e| ≤ 50, |P| ≤ 897, |I| ≤ 74, |D| ≤ 295, |u| ≤ 500 → Q16.16 (±32768) dư ≈ 37 lần. Ki·Ts lớn nhất = 0.094 < 1 → vừa Q1.31.
+
+**Gain danh định** (`GAINS` trong `model/run_w1_step.py`, Tf = 8 ms): roll Kp 5.2 / Ki 10.4 / Kd 0.078; pitch Kp 8.8 / Ki 17.6 / Kd 0.13; yaw Kp 18.3 / Ki 36.6 / Kd 0.27. Không lấy bộ Kp nhỏ nhất của `tune_w1.py` (OS ≈ 9.9 %, sát ngưỡng) mà lấy bộ dư biên cả ba chỉ tiêu.
 
 ## 4. Chỉ tiêu đáp ứng (đặt trước khi tune)
 
 Đo với step nhỏ (roll/pitch 50 deg/s, yaw 30 deg/s) để vòng chạy trong vùng tuyến tính; thử bão hòa và windup để ở Tuần 3. Các con số khớp `TARGET` trong `model/run_w1_step.py` — sửa ở cả hai nơi.
+
+Áp dụng cho **plant tham chiếu** ở mục 3. Kết quả với gain danh định (`python model/run_w1_step.py`, có nhiễu gyro): roll rise 35 ms / OS 4.5 % / settle 49 ms; pitch 33 ms / 4.4 % / 48 ms; yaw 52 ms / 5.5 % / 208 ms — cả 3 trục PASS.
 
 | Chỉ tiêu | Roll / Pitch | Yaw |
 | --- | --- | --- |

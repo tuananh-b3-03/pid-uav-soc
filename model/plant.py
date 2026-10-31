@@ -6,8 +6,27 @@
 
 3 trục coi như độc lập (bỏ ghép gyroscopic) — đủ cho rate loop.
 
-!!! Mọi số trong DEFAULT_AXES là GIÁ TRỊ GIỮ CHỖ để code chạy được.
-!!! Tuần 1: thay bằng số có nguồn (paper/datasheet của khung, motor, ESC) và ghi vào docs/spec.md mục 3.
+PLANT THAM CHIẾU (giả định để kiểm chứng, KHÔNG phải số đo của một drone cụ thể):
+quad 3DR Iris trong PX4 SITL Gazebo — PX4/PX4-SITL_gazebo-classic, models/iris/iris.sdf.jinja
+(commit ab7dbc5). PID engine không phụ thuộc plant; plant chỉ dùng để chọn gain, kiểm tra
+dải fixed-point và đóng vòng kín. Xem docs/spec.md mục 3 và model/sweep_plant.py.
+
+Số gốc từ iris.sdf.jinja:
+  m = 1.5 (base) + 0.015 (imu) + 4*0.005 (rotor) = 1.535 kg
+  Ixx = Iyy = 0.029125, Izz = 0.055225 kg·m²
+  motorConstant k_F = 5.84e-6 N/(rad/s)², momentConstant k_M = 0.06 m
+  timeConstantUp/Down = 0.0125 / 0.025 s ; input_scaling = 1000 rad/s cho toàn dải lệnh
+  rotor (x, y) = (±0.13, ±0.22) và (±0.13, ±0.20) m
+
+Suy ra (tuyến tính hóa quanh hover, giả định mixer cộng ±u µs vào PWM của mỗi motor,
+toàn dải PWM 1000 µs ↔ 0…1000 rad/s):
+  F_hover = m·g/4 = 3.765 N,  ω_hover = sqrt(F_hover/k_F) = 802.9 rad/s
+  dF/du   = 2·k_F·ω_hover·(1 rad/s per µs) = 9.378e-3 N/µs (mỗi motor)
+  k_u roll  = Σ|y_i|·dF/du = 0.84 m · dF/du = 7.877e-3 N·m/µs
+  k_u pitch = Σ|x_i|·dF/du = 0.52 m · dF/du = 4.876e-3 N·m/µs
+  k_u yaw   = 4·k_M·dF/du                   = 2.251e-3 N·m/µs
+  tau_m     = 0.025 s (lấy timeConstantDown, chậm hơn -> bảo thủ cho độ ổn định)
+  gyro_noise_dps = 0.05 (MPU-6050 datasheet, Total RMS Noise, DLPF 100 Hz)
 """
 from __future__ import annotations
 
@@ -28,11 +47,11 @@ class AxisParams:
     gyro_range_dps: float = 2000.0
 
 
-# GIÁ TRỊ GIỮ CHỖ — xem docstring.
+# PLANT THAM CHIẾU: 3DR Iris (PX4 SITL Gazebo) — nguồn và cách suy ra ở docstring.
 DEFAULT_AXES = {
-    "roll":  AxisParams("roll",  J=0.010, tau_m=0.030, k_u=1.2e-3),
-    "pitch": AxisParams("pitch", J=0.011, tau_m=0.030, k_u=1.2e-3),
-    "yaw":   AxisParams("yaw",   J=0.018, tau_m=0.030, k_u=4.0e-4),
+    "roll":  AxisParams("roll",  J=0.029125, tau_m=0.025, k_u=7.877e-3),
+    "pitch": AxisParams("pitch", J=0.029125, tau_m=0.025, k_u=4.876e-3),
+    "yaw":   AxisParams("yaw",   J=0.055225, tau_m=0.025, k_u=2.251e-3),
 }
 
 

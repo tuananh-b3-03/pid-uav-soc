@@ -25,17 +25,19 @@ T_END = 0.80
 T_STEP = 0.05
 T_DIST = 0.45
 
-# Gain đã tune cho plant GIỮ CHỖ trong plant.py. Đổi plant -> phải tune lại.
+# Gain đã tune cho PLANT THAM CHIẾU (3DR Iris, PX4 SITL) trong plant.py. Đổi plant -> phải tune lại.
 # Kp: đơn vị PWM per deg/s; Ki: 1/s; Kd: s; Tf: s
-# Chọn từ `python model/tune_w1.py <axis>` (Kp nhỏ nhất đạt chỉ tiêu), làm tròn.
+# Chọn từ `python model/tune_w1.py <axis>`: không lấy bộ Kp nhỏ nhất (OS ≈ 9.9 %, sát ngưỡng)
+# mà lấy bộ có dư biên cả rise/OS/settle để chịu được plant lệch ±50 % (model/sweep_plant.py), làm tròn.
 GAINS = {
-    "roll":  PidGains(kp=11.4, ki=22.9, kd=0.17, tf=0.008),
-    "pitch": PidGains(kp=11.4, ki=22.9, kd=0.17, tf=0.008),
-    "yaw":   PidGains(kp=30.0, ki=60.0, kd=0.60, tf=0.008),
+    "roll":  PidGains(kp=5.2, ki=10.4, kd=0.078, tf=0.008),
+    "pitch": PidGains(kp=8.8, ki=17.6, kd=0.13, tf=0.008),
+    "yaw":   PidGains(kp=18.3, ki=36.6, kd=0.27, tf=0.008),
 }
 # Biên độ nhỏ để vòng kín chạy trong vùng tuyến tính (u ít bão hòa); thử bão hòa/windup để ở Tuần 3.
 STEP_DPS = {"roll": 50.0, "pitch": 50.0, "yaw": 30.0}
-DIST_NM = {"roll": -0.05, "pitch": -0.05, "yaw": -0.02}
+# Nhiễu tải (N·m) chọn để độ lệch đỉnh ≈ 4 deg/s như kịch bản gốc; ≈ 4–9 % mô-men tối đa k_u·500 của trục
+DIST_NM = {"roll": -0.15, "pitch": -0.15, "yaw": -0.1}
 
 # Chỉ tiêu trong docs/spec.md mục 4
 TARGET = {
@@ -130,7 +132,7 @@ def plot(results: dict[str, dict[str, np.ndarray]], path: Path) -> None:
             a1.set_title("Lệnh điều khiển u (chấm: giới hạn ±500)", loc="left", color=ink)
     for a in axs[-1]:
         a.set_xlabel("t [ms]")
-    fig.suptitle("Tuần 1 — PID float, plant giữ chỗ, Ts = 1 ms", x=0.01, ha="left",
+    fig.suptitle("Tuần 1 — PID float, plant tham chiếu 3DR Iris (PX4 SITL), Ts = 1 ms", x=0.01, ha="left",
                  fontsize=11, color=ink, fontweight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=150)

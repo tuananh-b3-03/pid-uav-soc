@@ -1,0 +1,6 @@
+QUARTUS_VERSION = "18.1"
+DATE = "00:00:00  November 01, 2026"
+
+# Revisions
+
+PROJECT_REVISION = "pid_uav_soc"
