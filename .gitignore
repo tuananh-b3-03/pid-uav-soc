@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# ModelSim
+work/
+transcript
+*.wlf
+vsim.wlf
+# Quartus
+fpga/db/
+fpga/incremental_db/
+fpga/output_files/
+fpga/simulation/
+*.qws
+# Firmware build
+sw/build/
+*.o
+*.elf
+# LaTeX
+report/*.aux
+report/*.log
+report/*.out
+report/*.toc
+report/*.synctex.gz

@@ -1,0 +1,4 @@
+axis,rise_ms,overshoot_pct,settle_ms,ss_err_dps,dist_peak_dps,dist_recover_ms,u_sat_ms,pass
+roll,37.0,3.818,51.0,-1.097,3.807,71.0,7.0,PASS
+pitch,38.0,4.567,54.0,-1.171,3.607,74.0,8.0,PASS
+yaw,71.0,4.547,102.0,-0.988,0.932,0.0,30.0,PASS
