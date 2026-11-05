@@ -3,8 +3,10 @@
 #  Usage (from the tb/ directory):
 #     vsim -c -do run_tb.do                       ; embedded self-test, [PASS]/[FAIL]
 #     vsim -c -do "set FW 1; do run_tb.do"        ; run sw firmware.hex (make install)
+#     vsim -c -do "set FW 1; set CYC 3000000; do run_tb.do"  ; longer run (bench firmware)
 # ==============================================================================
 if {![info exists FW]} { set FW 0 }
+if {![info exists CYC]} { set CYC 2000000 }
 
 if {[file exists work]} { vdel -lib work -all }
 vlib work
@@ -27,7 +29,7 @@ vlog -work work +incdir+../rtl/core \
     tb_soc.v
 
 if {$FW} {
-    vsim -c -onfinish stop work.tb_soc +firmware +cycles=2000000
+    vsim -c -onfinish stop work.tb_soc +firmware +cycles=$CYC
 } else {
     vsim -c -onfinish stop work.tb_soc
 }

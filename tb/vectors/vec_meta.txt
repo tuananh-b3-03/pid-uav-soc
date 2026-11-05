@@ -1,0 +1,22 @@
+golden_version 1.0
+seed 20261105
+n_steps 12571
+cfg_words 10
+in_words 2
+exp_words 5
+section d_first 1
+section d_err0 4
+section d_inmax 12
+section d_coef0 18
+section d_mulovf 3
+section d_usat 8
+section d_awf 38
+section d_imax 62
+section d_dsrc 18
+section d_preset 3
+section d_tie 4
+section rand 9457
+section rand_wild 543
+section cl_roll 800
+section cl_pitch 800
+section cl_yaw 800

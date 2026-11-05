@@ -1,4 +1,4 @@
-"""Golden Model v0.9 — PID bit-accurate Q16.16 / Q1.31 (Tuần 2).
+"""Golden Model v1.0 — PID bit-accurate Q16.16 / Q1.31 (Tuần 2).
 
 Đây là ĐẶC TẢ CHUẨN của PID Engine: C reference (Tuần 3) và RTL (Tuần 5–6) lệch 1 bit là lỗi.
 Cùng phương trình với model/pid_float.py; chỉ khác là mọi phép toán đi qua model/fixed.py.
@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from fixed import FRAC16, FRAC31, clamp, from_q, q_add, q_mul, q_sub, to_hex32, to_q
 from pid_float import PidCoeffs, PidGains
 
-VERSION = "0.9"
+VERSION = "1.0"
 
 # Thứ tự cột trong trace = thứ tự thanh ghi làm việc của FSM (Tuần 4) và vec_trace (Tuần 3/6).
 TRACE_KEYS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "I_new", "u")

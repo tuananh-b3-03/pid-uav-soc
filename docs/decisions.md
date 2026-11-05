@@ -156,5 +156,97 @@ PWM nguyên là việc của firmware (Tuần 9–10), ngoài Golden Model.
 D_SRC (dy = e_prev − e khi D trên error — một datapath, chỉ mux nguồn dy), cờ SAT / AWF / OVF, trace đủ 12 thanh
 ghi làm việc. Chuỗi (r, y) vòng kín ghi ở `results/w2_closed_loop_fixed.csv` cho S13 của Tuần 3.
 
-Tuần 3 → v1.0: so sánh các phương án anti-windup, định lượng D-kick, gen_vectors.py, C reference khớp bit.
+Tuần 3 → v1.0: **đã xong**, xem D9–D13 (anti-windup, D-kick, vector, C reference, SW baseline).
 Ghi chú cho register map Tuần 4: D_SRC = 0 cần thêm thanh ghi e_prev mỗi kênh (ví dụ +0x3C).
+
+## D9. Anti-windup: chọn clamping (conditional integration) cho phần cứng
+
+**Kịch bản** (`python model/w3_antiwindup.py` → `results/w3_antiwindup.csv`, `results/plots/w3_antiwindup.png`):
+roll, plant Iris, không nhiễu gyro. Tại 0.05 s setpoint nhảy 0 → +100 deg/s đồng thời có mô-men nhiễu
+ngược chiều bằng 120 % mô-men tối đa của actuator (k_u·500) trong 0.6 s, nên u bão hòa +500; sau đó nhiễu
+giảm còn 30 %. Metric tính từ lúc nhiễu giảm.
+
+| Phương pháp | Thoát bão hòa | Overshoot | Vào ±2 % | Δω fixed vs float |
+| --- | --- | --- | --- | --- |
+| Không anti-windup (I kẹp ±30000) | 385 ms | 966 % | chưa vào sau 1.85 s | 0.009 deg/s |
+| Chỉ giới hạn I (±250) | 202 ms | 17.3 % | 1361 ms | 0.005 deg/s |
+| **Clamping (HW)** | 193 ms | **0 %** | 1353 ms | 0.005 deg/s |
+| Back-calculation, Kb = Ts/√(Ti·Td) | 185 ms | 0 % | chưa vào sau 1.85 s | — (chỉ float) |
+
+**Chọn clamping**: không cần phép nhân thứ 5 (back-calculation cần `Kb·(u − v)` → bộ nhân chia sẻ phải
+làm 5 phép nhân/kênh), overshoot 0 %, và bản fixed-point bám float trong 0.005 deg/s. Back-calculation thoát bão
+hòa nhanh nhất nhưng tiến về setpoint từ phía dưới và rất chậm với Kb này; không tune thêm vì không đưa vào HW —
+chỉ trình bày trong báo cáo như phương án so sánh. Giới hạn I đơn thuần đã chặn phần lớn windup nhưng còn
+overshoot 17 %.
+
+## D10. Derivative kick: D trên measurement
+
+`results/w3_dkick.csv`, `results/plots/w3_dkick.png`. Setpoint nhảy bậc Δr (biên độ bước của spec mục 4),
+y chưa đổi. Với D trên error, D = b_d·Δr đúng bằng công thức giải tích:
+
+| Trục | Δr | D trên error | u chưa kẹp (error) | u (measurement) |
+| --- | --- | --- | --- | --- |
+| roll | 50 | 433.3 | 693.3 → kẹp 500 | 260.5, không bão hòa |
+| pitch | 50 | 722.2 | 1162.2 → kẹp 500 | 440.9, không bão hòa |
+| yaw | 30 | 900.0 | 1449.0 → kẹp 500 | 549.0 → kẹp 500 (do **P**: Kp·Δr = 549 > U_max) |
+
+D trên error đẩy u vượt U_max ở cả ba trục, trong khi D trên measurement giữ D = 0 tại mẫu nhảy. Riêng yaw
+vẫn bão hòa ở bước 30 deg/s vì Kp·Δr tự nó đã lớn hơn 500 — đó là tính chất của gain, không phải của D-kick;
+ghi rõ trong báo cáo để không đổ cho D. **Giữ D_SRC = 1 làm mặc định**, D_SRC = 0 chỉ để trình diễn (E3).
+
+## D11. Ngữ nghĩa chốt cho Golden v1.0
+
+1. `SOFT_RST` đặt I = D = 0 và FIRST = 1. Ghi `I_STATE` (preset, bumpless) **chỉ đổi I**, không xóa D hay
+   FIRST. Vector `PRESET_I` theo đúng nghĩa này; `PidFixedChannel.reset(i0)` = SOFT_RST rồi preset.
+2. `FIRST`: dy = 0 và D_prev dùng 0 ở lần tính đầu; I không bị ảnh hưởng (để preset hoạt động).
+3. `CFG_ERR` (min > max): Golden từ chối cấu hình, phần cứng báo CFG_ERR và không tính → không có kỳ vọng số học
+   nên **không có vector CFG_ERR**; kiểm bằng `tb_pid_mmio` (F6). C reference vẫn tính và bật bit 3 của
+   FLAGS nếu bị cấu hình sai (chỉ để debug trên firmware), không nằm trong vector.
+4. `AW_EN = 0` vẫn kẹp I trong [I_MIN, I_MAX]. "Không anti-windup" = AW_EN 0 và giới hạn I rất rộng.
+5. D_SRC = 0 cần thanh ghi `E_PREV` (RO) mỗi kênh, đề xuất offset +0x3C (ô cuối còn trống) → cập nhật regmap
+   Tuần 4 (khớp ghi chú ở D8).
+
+## D12. Test vector (`model/gen_vectors.py` → `tb/vectors/`)
+
+12 571 bước, tất định (seed 20261105). Định dạng: xem docstring đầu `gen_vectors.py` (cfg 10 word, in 2 word,
+exp 5 word / bước: OUT, I_STATE, D_STATE, P_DBG, FLAGS). Phân bố:
+
+| Nhóm | Bước | Nội dung |
+| --- | --- | --- |
+| directed `d_*` | 171 | error = 0, ±max, Kp = 0 / Ki' = 0 / mọi hệ số = 0, tràn 0x8000_0000², u chạm U_max / U_min, freeze hai chiều, I chạm I_max / I_min, D_SRC 0/1, preset, tie làm tròn ±0x8000 |
+| random `rand` | 9 457 | hệ số và input ngẫu nhiên trong miền hợp lệ (5 % input cực trị) |
+| random `rand_wild` | 543 | hệ số int32 ngẫu nhiên, ép tràn |
+| closed-loop `cl_*` | 2 400 | (r, y) từ `results/w2_closed_loop_fixed.csv`; Golden tái tạo đúng cột `u` của file đó |
+
+Độ phủ nhánh (từ `vec_trace.csv`): freeze e > 0 / e < 0 = 3 174 / 3 208; I bị kẹp trên / dưới = 533 / 593;
+u bão hòa 9 793; có OVF 7 237; bước FIRST 356 — vplan F4 yêu cầu ≥ 10 lần mỗi nhánh.
+`test_w3_vectors.py` phát lại toàn bộ vector qua Golden: sửa Golden mà quên sinh lại vector thì test fail.
+
+## D13. C reference (`sw/q16.h`, `sw/pid_sw.c`) và đo SW baseline
+
+- Không để int32 tràn (UB): mọi phép tính trong int64 rồi bão hòa; `>>` trên int64 âm là dịch số học (GCC định
+  nghĩa), có kiểm bằng vector, ghi vào báo cáo.
+- `make -C sw -f host.mk test`: 12 571 vector, **0 mismatch** ở -O0 / -O2 / -O3 / -Os, sạch UBSan; biến thể nhân
+  shift-add cũng 0 mismatch. Phép thử đột biến: bỏ bước cộng 2^(sh−1) trong `q_mul` → 20 825 mismatch, tức bộ vector
+  đủ nhạy để bắt lỗi làm tròn.
+- SW baseline trên RV32I **đã đo**, xem bên dưới; số "chu kỳ" của `make -f host.mk bench` là TSC x86, chỉ để kiểm logic.
+
+**D13 (bổ sung). SW baseline đo trên RV32I (ModelSim, 2026-11-05)**
+
+Firmware `sw/bench_main.c` (`-DNO_F32`, 3 biến thể: Q16.16 `__muldi3`, Q16.16 shift-add), chạy 64 bước vòng kín
+trên lõi RV32I qua `tb_soc +firmware`, bộ nhớ lý tưởng. Chi phí đo đã trừ (`overhead_pair` = 1, `overhead_mul_frame` = 6).
+`selfcheck_err` = 0 ở mọi dòng: u của lõi RV32I khớp Golden từng bit trên 64 bước.
+
+| Phép đo | min | mean | max (chu kỳ) | max @ 50 MHz | tải CPU @ 1 kHz |
+| --- | --- | --- | --- | --- | --- |
+| Nhân Q16.16, `__muldi3` | 52 | 260 | 780 | | |
+| Nhân Q16.16, shift-add | 11 | 168 | 384 | | |
+| PID 1 kênh, int64 | 431 | 1620 | 3366 | 67.3 µs | |
+| PID 3 kênh, int64 | 1326 | 4881 | 10131 | 202.6 µs | 20.3 % |
+| PID 1 kênh, shift-add | 235 | 1084 | 1889 | 37.8 µs | |
+| PID 3 kênh, shift-add | 738 | 3316 | 5719 | 114.4 µs | 11.4 % |
+
+- Thời gian phụ thuộc dữ liệu (max gấp 2-3 lần min) vì `__muldi3` lặp theo số bit của toán hạng và nhánh bão hòa.
+- Biến thể soft-float không đo: build có float vượt IMEM 16 KB 5 960 byte. Ghi vào báo cáo như một kết quả
+  (thư viện float của libgcc không vừa IMEM), không phải thiếu sót.
+- Giả định F_CLK = 50 MHz; đo lại trên board ở Tuần 9 với cùng firmware. Đây là mốc để so với bộ gia tốc PID phần cứng.
