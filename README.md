@@ -2,6 +2,7 @@
 
 Tuần 1 (PID float, plant tham chiếu, audit SoC), Tuần 2 (Golden Model Q16.16/Q1.31, phân tích lượng tử hóa) và
 Tuần 3 (Golden Model **v1.0** đóng băng ở tag `golden-v1.0`, test vector, C reference khớp bit, SW baseline đo trên RV32I) đã xong.
+Tuần 4: register map, vi kiến trúc (datapath, FSM, lịch 36 chu kỳ cho 3 kênh) và vplan, kiểm bằng mô hình chu kỳ khớp bit.
 
 ## Cài đặt (một lần)
 
@@ -27,6 +28,8 @@ pip install -r requirements.txt
 | Self-test lõi trong ModelSim | `make sim` | `cd tb; vsim -c -do run_tb.do` |
 | Đo SW baseline (int64, shift-add) | `make bench` | xem mục Tuần 3 |
 | Đo cả soft-float (IMEM 32 KB, **chỉ mô phỏng**) | `make bench32k` | xem mục Tuần 3 |
+| Sinh register map (md, `.h`, `.vh`, `.tex`) (Tuần 4) | `make regmap` | `python model/regmap.py` |
+| Mô hình kiến trúc chu kỳ + hình (Tuần 4) | `make w4` | `python model/pid_arch.py` (`--quick` bỏ bớt) |
 | Sinh bảng/hình cho báo cáo | `python report/scripts/make_tables.py` | như bên trái |
 | Đưa firmware bring-up về `tb/` sau khi đo | `make fw_restore` | `Copy-Item tb\firmware_bringup.hex tb\firmware.hex` |
 
@@ -59,6 +62,10 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `docs/spec.md` | Đặc tả: audit SoC, REQ-01…07, plant tham chiếu, chỉ tiêu, lập luận accelerator (mục 5) | Xong (Tuần 1, bổ sung Tuần 3) |
 | `docs/decisions.md` | Decision log D1–D13: rời rạc hóa, định dạng, làm tròn, thứ tự phép toán, tràn, anti-windup, D-kick, vector, C reference | Xong (Tuần 3) |
 | `docs/figures/soc_block.pdf` | Sơ đồ khối SoC có PID Engine (nguồn `soc_block_svg.py` → `soc_block.svg`) | Xong |
+| `model/regmap.py` | Register map một nguồn → `docs/regmap.md`, `sw/pid_regs.h`, `rtl/pid/pid_regs.vh`, `report/tables/regmap_*.tex` | Xong (Tuần 4) |
+| `model/pid_arch.py`, `test_pid_arch.py` | Mô hình chu kỳ FSM + datapath + MMIO; lập lịch tự động; chạy toàn bộ vector qua thanh ghi | Xong, 24 test |
+| `model/w4_figures.py` | Hình datapath, lịch FSM, dạng sóng MMIO (sinh từ mô hình) | Xong |
+| `docs/microarch.md`, `docs/vplan.md` | Vi kiến trúc cho RTL Tuần 5–6; kế hoạch kiểm chứng F1–F9 | Xong (Tuần 4) |
 | `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn
@@ -94,6 +101,18 @@ $env:Path += ";D:\Git\usr\bin"
 make bench32k        # hoặc: make bench (không có soft-float)
 make fw_restore
 ```
+
+## Tuần 4 — kết quả
+
+- **Register map** (D14): khối chung 0x00–0x3F, kênh k ở `0x40·(k+1)`, 16 word/kênh; sinh từ `model/regmap.py`.
+- **Ngữ nghĩa MMIO** (D15): `ready` luôn 1, ghi khi BUSY bị bỏ + `WERR`, CFG_ERR từ chối START.
+- **Vi kiến trúc** (D16): 1 bộ nhân 32×32 pipeline 2 tầng, 1 ALU, 1 CMP, tuần tự 3 kênh → **36 chu kỳ** (REQ-01 ≤ 100).
+- **Kiểm chứng kiến trúc**: mô hình chu kỳ chạy 12 571 vector × 3 kênh và 2 400 bước vòng kín 3 kênh qua đúng trình
+  tự thanh ghi của firmware: 0 mismatch, 12 thanh ghi làm việc khớp `vec_trace.csv`.
+- **So sánh kiến trúc** (D17): thêm bộ nhân gần như không nhanh hơn vì đường găng là chuỗi cộng/so sánh.
+- Đặc tả cho RTL: `docs/microarch.md`; vplan: `docs/vplan.md`. Hình: `results/plots/w4_*.png`.
+
+Commit, gắn tag `w4-done`.
 
 ## Báo cáo (Overleaf)
 

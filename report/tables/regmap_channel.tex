@@ -1,0 +1,29 @@
+% SINH TỰ ĐỘNG bởi model/regmap.py — không sửa tay; sửa regmap.py rồi chạy lại
+\begin{table}[ht]
+\centering
+\small
+\caption{Thanh ghi một kênh, địa chỉ $= 0x40\cdot(k+1) + $ offset (k = 0 ROLL, 1 PITCH, 2 YAW)}
+\label{tab:regmap-ch}
+\begin{tabularx}{\linewidth}{llllX}
+\toprule
+Offset & Tên & Quyền & Định dạng & Mô tả \\
+\midrule
+\texttt{+0x00} & \textbf{KP} & RW & Q16.16 & Kp \\
+\texttt{+0x04} & \textbf{KI\_TS} & RW & Q1.31 & Ki$\cdot$Ts, miền [0, 1) \\
+\texttt{+0x08} & \textbf{KD\_A} & RW & Q1.31 & a\_d = Tf/(Tf+Ts), miền [0, 1) \\
+\texttt{+0x0C} & \textbf{KD\_B} & RW & Q16.16 & b\_d = Kd/(Tf+Ts) \\
+\texttt{+0x10} & \textbf{OUT\_MAX} & RW & Q16.16 & Giới hạn trên của OUT (U\_max) \\
+\texttt{+0x14} & \textbf{OUT\_MIN} & RW & Q16.16 & Giới hạn dưới của OUT (U\_min) \\
+\texttt{+0x18} & \textbf{I\_MAX} & RW & Q16.16 & Giới hạn trên của tích phân \\
+\texttt{+0x1C} & \textbf{I\_MIN} & RW & Q16.16 & Giới hạn dưới của tích phân \\
+\texttt{+0x20} & \textbf{SP} & RW & Q16.16 & Setpoint r \\
+\texttt{+0x24} & \textbf{MEAS} & RW & Q16.16 & Measurement y \\
+\texttt{+0x28} & \textbf{OUT} & RO & Q16.16 & Đầu ra u của lần tính gần nhất \\
+\texttt{+0x2C} & \textbf{I\_STATE} & RW & Q16.16 & Tích phân I. Ghi = preset (bumpless): chỉ đổi I, không xóa D hay FIRST (D11.1) \\
+\texttt{+0x30} & \textbf{D\_STATE} & RO & Q16.16 & Khâu D đã lọc (D\_prev của lần sau) \\
+\texttt{+0x34} & \textbf{Y\_PREV} & RO & Q16.16 & y của lần tính trước \\
+\texttt{+0x38} & \textbf{P\_DBG} & RO & Q16.16 & Khâu P của lần tính gần nhất (debug, so vector) \\
+\texttt{+0x3C} & \textbf{E\_PREV} & RO & Q16.16 & e của lần tính trước (dùng khi D\_SRC = 0) \\
+\bottomrule
+\end{tabularx}
+\end{table}

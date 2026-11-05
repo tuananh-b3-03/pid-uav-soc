@@ -57,7 +57,7 @@ Vùng không ánh xạ: ghi bị bỏ qua, đọc trả 0, không stall.
 
 | ID | Yêu cầu | Mục tiêu | Cách đo | Tuần kiểm |
 | --- | --- | --- | --- | --- |
-| REQ-01 | Thời gian tính 3 kênh (không kể MMIO) | ≤ 100 chu kỳ | CYCLE_LAST + waveform | 6 |
+| REQ-01 | Thời gian tính 3 kênh (không kể MMIO) | ≤ 100 chu kỳ (mô hình kiến trúc Tuần 4: 36) | CYCLE_LAST + waveform | 6 |
 | REQ-02 | Kết quả bit-exact với Golden Model | 0 mismatch | Regression ModelSim + firmware self-test | 6, 8 |
 | REQ-03 | Tài nguyên nhân | 1 bộ nhân 32×32 dùng chung, ≤ 3 khối DSP Cyclone V | Quartus Fitter: Total DSP Blocks | 7 |
 | REQ-04 | fmax toàn SoC sau tích hợp | ≥ 50 MHz (CLOCK_50; baseline 63.35 MHz) | TimeQuest, mọi timing model | 8 |
@@ -147,3 +147,13 @@ trung bình (7276 so với 4881 chu kỳ cho 3 kênh) nhưng ổn định hơn �
 **Kết luận:** M-extension là phương án hợp lý nếu mục tiêu là tăng tốc tổng quát, nhưng vẫn để CPU chạy toàn bộ
 vòng PID và bão hòa trong phần mềm. Accelerator đạt REQ-01/05 với dư địa, thời gian xác định và khớp bit theo
 thiết kế, nên được chọn. Phương án M-extension được trình bày như so sánh, và có thể đo ở mục future work.
+
+## 6. Vi kiến trúc và register map (Tuần 4)
+
+- Register map: `docs/regmap.md`, sinh từ `model/regmap.py` cùng `sw/pid_regs.h` và `rtl/pid/pid_regs.vh` (D14).
+  Cửa sổ 0x0002_0000: khối chung 0x00–0x3F, kênh k ở `0x40·(k+1)`, 16 word mỗi kênh, E_PREV ở +0x3C.
+- Vi kiến trúc: `docs/microarch.md` — 1 bộ nhân 32×32 pipeline 2 tầng, 1 ALU, 1 CMP, tuần tự từng kênh,
+  12 chu kỳ/kênh, **36 chu kỳ cho 3 kênh** (REQ-01); ngữ nghĩa MMIO ở D15.
+- Ràng buộc cấu hình (firmware chịu trách nhiệm, phần cứng không kiểm): `|D|max + I_MAX + OUT_MAX < 32768` và đối
+  xứng phía âm (D5); `0 ≤ KI_TS, KD_A < 2^31`. `OUT_MIN > OUT_MAX` hoặc `I_MIN > I_MAX` → CFG_ERR, phần cứng từ chối START.
+- Kế hoạch kiểm chứng F1–F9: `docs/vplan.md`.

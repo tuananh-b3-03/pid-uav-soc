@@ -1,7 +1,7 @@
 AXIS ?= roll
 PY ?= python3
 
-.PHONY: test w1 tune sweep w2 w3 vectors hosttest \
+.PHONY: test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
         fw fw_install sim sim_fw bench bench32k baseline fw_restore
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
@@ -29,6 +29,12 @@ w3:
 
 vectors:
 	$(PY) model/gen_vectors.py
+
+regmap:
+	$(PY) model/regmap.py
+
+w4: regmap
+	$(PY) model/pid_arch.py
 
 hosttest: vectors
 	$(MAKE) -C sw -f host.mk test test_sa bench

@@ -1,0 +1,9 @@
+arch,desc,n_mul32,n_alu,n_cmp,lat_mul,overlap,cycles_1ch,cycles_3ch,req01_ok,req03_ok
+A_seq_1mul_L1,"1 MUL, 1 ALU, 1 CMP, tuần tự",1,1,1,1,0,11,33,1,1
+A_seq_1mul_L2,"1 MUL, 1 ALU, 1 CMP, tuần tự",1,1,1,2,0,12,36,1,1
+A_seq_1mul_L3,"1 MUL, 1 ALU, 1 CMP, tuần tự",1,1,1,3,0,13,39,1,1
+B_ovl_1mul_L1,"1 MUL, 1 ALU, 1 CMP, gối kênh",1,1,1,1,1,11,25,1,1
+B_ovl_1mul_L2,"1 MUL, 1 ALU, 1 CMP, gối kênh",1,1,1,2,1,12,25,1,1
+B_ovl_1mul_L3,"1 MUL, 1 ALU, 1 CMP, gối kênh",1,1,1,3,1,13,26,1,1
+C_seq_4mul_L2,"4 MUL, 2 ALU, 1 CMP, tuần tự",4,2,1,2,0,11,33,1,0
+D_par_12mul_L2,"12 MUL, 6 ALU, 3 CMP, 3 kênh song song",12,6,3,2,1,11,11,1,0

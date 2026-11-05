@@ -1,0 +1,29 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Microcode một kênh: chu kỳ phát lệnh, khối và chu kỳ kết quả sẵn sàng}
+\label{tab:w4-schedule}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{rlllp{8cm}}
+\toprule
+Chu kỳ & Khối & Op & Sẵn sàng & Phép toán \\
+\midrule
+0 & ALU & e & 1 & e = SP − MEAS \\
+0 & MUL & t\_da & 2 & t\_da = KD\_A·D\_STATE $>$$>$ 31 \\
+1 & ALU & dy & 2 & dy = FIRST ? 0 : D\_SRC ? MEAS − Y\_PREV : E\_PREV − e \\
+1 & MUL & P & 3 & P = KP·e $>$$>$ 16 \\
+2 & MUL & t\_db & 4 & t\_db = KD\_B·dy $>$$>$ 16 \\
+3 & MUL & t\_i & 5 & t\_i = KI\_TS·e $>$$>$ 31 \\
+4 & ALU & D & 5 & D = t\_da − t\_db \\
+5 & ALU & I\_c & 6 & I\_c = I\_STATE + t\_i \\
+6 & ALU & pd & 7 & pd = P + D \\
+7 & ALU & v & 8 & v = pd + I\_c \\
+8 & CMP & frz & 9 & frz = AW\_EN và ((v $>$ OUT\_MAX và e $>$ 0) hoặc (v $<$ OUT\_MIN và e $<$ 0)) \\
+9 & CMP & I\_new & 10 & I\_new = frz ? I\_STATE : clamp(I\_c, I\_MIN, I\_MAX) \\
+10 & ALU & u\_sum & 11 & u\_sum = pd + I\_new \\
+11 & CMP & u & 12 & u = clamp(u\_sum, OUT\_MIN, OUT\_MAX); commit state \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

@@ -254,3 +254,58 @@ trên lõi RV32I qua `tb_soc +firmware`, bộ nhớ lý tưởng. Chi phí đo �
   từng chu kỳ với lần chạy 16 KB (bộ nhớ lý tưởng). Float không tự kiểm với Golden (khác định dạng số), cột
   `selfcheck_err` để trống.
 - Giả định F_CLK = 50 MHz; đo lại trên board ở Tuần 9 với cùng firmware. Đây là mốc để so với bộ gia tốc PID phần cứng.
+
+## D14. Register map (Tuần 4, `model/regmap.py` → `docs/regmap.md`, `sw/pid_regs.h`, `rtl/pid/pid_regs.vh`)
+
+Khối chung 0x00–0x3F (CTRL, STATUS, CYCLE_LAST, ID), mỗi kênh 16 word ở `0x40·(k+1)`: 8 cấu hình, SP, MEAS, OUT,
+I_STATE, D_STATE, Y_PREV, P_DBG, E_PREV (+0x3C, đúng ghi chú D8/D11). Bố cục gợi ý cũ trong `soc_top.v`
+(kênh 0x10/0x40/0x70, 12 word) không đủ chỗ cho 16 thanh ghi/kênh nên bỏ. AW_EN, D_SRC, CH_EN là bit riêng từng kênh
+trong CTRL; FIRST/SAT/AWF/OVF/CFG_ERR là bit riêng từng kênh trong STATUS (cùng thứ tự bit với FLAGS của vector).
+Một file Python sinh mọi header, nên firmware, RTL và tài liệu không thể lệch nhau.
+
+## D15. Ngữ nghĩa MMIO: không stall CPU, ghi khi BUSY bị bỏ
+
+- `ready` luôn = 1, `rdata` registered (giống DMEM): slave PID không bao giờ dừng pipeline lõi.
+- Ghi bất kỳ thanh ghi nào khi `BUSY` = 1 bị bỏ và bật `STATUS.WERR` (dính, W1C). Nhờ vậy datapath đọc thẳng SP,
+  MEAS, cấu hình từ register file trong lúc tính, không cần chốt đầu vào (tiết kiệm 3 × 10 × 32 flip-flop).
+  Phương án bị loại: hạ `ready` để stall lệnh ghi tới khi xong. Đơn giản cho firmware nhưng khóa CPU tới 36 chu
+  kỳ, đi ngược mục tiêu giải phóng CPU.
+- START có kênh bật bị CFG_ERR: từ chối cả lần (không tính kênh nào), `DONE` + `START_ERR`. Tính một phần sẽ để
+  state các kênh lệch pha nhau, khó debug hơn.
+- SOFT_RST và START cùng một lần ghi: reset trước, tính sau. Ghi I_STATE = preset, chỉ đổi I (D11.1).
+- Bằng chứng: 13 test MMIO trong `model/test_pid_arch.py`, cũng là kịch bản cho `tb_pid_mmio` (vplan F6).
+
+## D16. Datapath và lịch: 1 MUL pipeline 2 tầng, 1 ALU, 1 CMP, tuần tự từng kênh
+
+`python model/pid_arch.py`. Lịch sinh tự động bằng list scheduling trên đồ thị phụ thuộc của thứ tự a–d với ràng
+buộc tài nguyên; bộ thực thi chu kỳ báo lỗi nếu op đọc kết quả chưa sẵn sàng hoặc vượt số khối.
+
+| Kết quả | Giá trị |
+| --- | --- |
+| Chu kỳ / kênh, 3 kênh (REQ-01 ≤ 100) | 12, **36** (cố định, không phụ thuộc dữ liệu) |
+| 12 571 vector × 3 kênh qua MMIO | 0 mismatch, 0 lệch thanh ghi làm việc so `vec_trace.csv` |
+| 2 400 bước vòng kín, 3 kênh trong một START | 0 mismatch, CYCLE_LAST = 36 mọi bước |
+| L_MUL = 1 / 3 (toàn bộ vector kênh 0) | 0 mismatch; 11 / 13 chu kỳ mỗi kênh |
+
+Đường găng một kênh là chuỗi cộng/so sánh (`D → pd → v → frz → I_new → u_sum → u`), nên chọn L_MUL = 2 (tầng 1 DSP,
+tầng 2 làm tròn/dịch/bão hòa) để dễ đạt timing mà chỉ tốn 1 chu kỳ/kênh so với nhân tổ hợp. Nếu Tuần 5 thấy tầng
+2 chưa đạt 50 MHz, thêm tầng 3: +3 chu kỳ cho cả lần tính, kết quả không đổi.
+
+## D17. Đa chu kỳ so với song song (`results/w4_arch_compare.csv`)
+
+| Kiến trúc | Bộ nhân 32×32 | 3 kênh (chu kỳ) |
+| --- | --- | --- |
+| Tuần tự, 1 MUL (chọn) | 1 | 36 |
+| Gối kênh, 1 MUL | 1 | 25 |
+| Tuần tự, 4 MUL, 2 ALU | 4 | 33 |
+| 3 kênh song song | 12 | 11 |
+
+Tăng bộ nhân 1 → 4 chỉ bớt 1 chu kỳ/kênh; song song hoàn toàn bớt 25 chu kỳ (0.5 µs mỗi vòng 1 ms) với giá ×12 DSP
+và vi phạm REQ-03. Gối kênh nhanh hơn 30 % với cùng 1 bộ nhân nhưng cần thanh ghi làm việc riêng mỗi kênh và FSM
+phức tạp hơn; mô hình đã chứng minh khớp bit, giữ làm phương án dự phòng.
+
+## D18. Lưu trữ bằng flip-flop
+
+Register file 3 kênh (≈ 1 540 bit) và thanh ghi làm việc (≈ 550 bit) dùng flip-flop: mux toán hạng cần đọc nhiều
+thanh ghi cùng chu kỳ, M10K chỉ có 1–2 cổng đọc và đọc registered sẽ thêm 1 chu kỳ mỗi op. Tổng ≈ 2 150 register,
+so với 3 879 register SoC đang dùng: chấp nhận được. Số liệu thật lấy từ Fitter ở Tuần 7.

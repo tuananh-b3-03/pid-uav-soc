@@ -1,0 +1,31 @@
+% SINH TỰ ĐỘNG bởi model/regmap.py — không sửa tay; sửa regmap.py rồi chạy lại
+\begin{table}[ht]
+\centering
+\small
+\caption{Register map PID Engine: khối chung (offset trong cửa sổ 0x0002\_0000)}
+\label{tab:regmap-global}
+\begin{tabularx}{\linewidth}{llllX}
+\toprule
+Offset & Tên / trường & Quyền & Reset & Mô tả \\
+\midrule
+\texttt{0x00} & \textbf{CTRL} & RW & \texttt{0x0000\_7770} & Điều khiển chung \\
+ & \quad START [0] & W1 &  & Ghi 1: bắt đầu tính các kênh có CH\_EN = 1 (theo thứ tự ROLL$\rightarrow$PITCH$\rightarrow$YAW). Bị từ chối nếu một kênh được bật có CFG\_ERR (xem STATUS.START\_ERR) \\
+ & \quad SOFT\_RST [1] & W1 &  & Ghi 1: với mỗi kênh có CH\_EN = 1: I\_STATE, D\_STATE, Y\_PREV, E\_PREV $\leftarrow$ 0, FIRST $\leftarrow$ 1. Thực hiện trước START nếu cùng một lần ghi \\
+ & \quad CH\_EN [6:4] & RW &  & Bit k bật kênh k cho START và SOFT\_RST. Lần ghi mang START/SOFT\_RST dùng CH\_EN mới ghi \\
+ & \quad AW\_EN [10:8] & RW &  & Bit k: bật anti-windup clamping cho kênh k (D9). AW\_EN = 0 vẫn kẹp I trong [I\_MIN, I\_MAX] (D11.4) \\
+ & \quad D\_SRC [14:12] & RW &  & Bit k: 1 = khâu D trên measurement (mặc định, D10), 0 = trên error \\
+\texttt{0x04} & \textbf{STATUS} & mixed & \texttt{0x0000\_0070} & Trạng thái và cờ \\
+ & \quad BUSY [0] & RO &  & 1 trong lúc FSM đang tính \\
+ & \quad DONE [1] & W1C &  & Lên 1 khi lần tính kết thúc (hoặc START bị từ chối). Xóa khi START được nhận hoặc ghi 1 \\
+ & \quad START\_ERR [2] & W1C &  & Dính: START gần nhất bị từ chối vì CFG\_ERR của một kênh được bật; không kênh nào được tính, state không đổi \\
+ & \quad WERR [3] & W1C &  & Dính: có lần ghi vào cửa sổ PID trong lúc BUSY; lần ghi đó bị bỏ \\
+ & \quad FIRST [6:4] & RO &  & Bit k: kênh k chưa tính lần nào kể từ SOFT\_RST (dy = 0) \\
+ & \quad SAT [10:8] & RO &  & Bit k: OUT của lần tính gần nhất của kênh k bị kẹp \\
+ & \quad AWF [14:12] & RO &  & Bit k: lần tính gần nhất của kênh k đóng băng tích phân \\
+ & \quad OVF [18:16] & RO &  & Bit k: có phép toán bão hòa trong lần tính gần nhất của kênh k (chẩn đoán, D5) \\
+ & \quad CFG\_ERR [22:20] & RO &  & Bit k (tổ hợp, cập nhật liên tục): OUT\_MIN $>$ OUT\_MAX hoặc I\_MIN $>$ I\_MAX ở kênh k \\
+\texttt{0x08} & \textbf{CYCLE\_LAST} & RO & \texttt{0x0000\_0000} & Số chu kỳ BUSY = 1 của lần tính gần nhất (REQ-01) \\
+\texttt{0x0C} & \textbf{ID} & RO & \texttt{0x5049\_4410} & Hằng 0x5049\_4410: "PID" + phiên bản Golden 1.0 \\
+\bottomrule
+\end{tabularx}
+\end{table}

@@ -87,6 +87,18 @@ def main():
            for r in rows],
           "lrlrrrl")
 
+    rows = read("w4_schedule.csv")
+    table("w4_schedule", "Microcode một kênh: chu kỳ phát lệnh, khối và chu kỳ kết quả sẵn sàng", "tab:w4-schedule",
+          ["Chu kỳ", "Khối", "Op", "Sẵn sàng", "Phép toán"],
+          [[r["cycle"], r["unit"], r["op"], r["ready"], r["desc"].replace("∧", "và").replace("∨", "hoặc")] for r in rows], "rlllp{8cm}")
+
+    rows = read("w4_arch_compare.csv")
+    table("w4_arch", "So sánh vi kiến trúc (số chu kỳ từ mô hình lập lịch)", "tab:w4-arch",
+          ["Kiến trúc", "MUL", "ALU", "CMP", "Trễ nhân", "1 kênh", "3 kênh", "REQ-01", "REQ-03"],
+          [[r["desc"], r["n_mul32"], r["n_alu"], r["n_cmp"], r["lat_mul"], r["cycles_1ch"], r["cycles_3ch"],
+            "đạt" if r["req01_ok"] == "1" else "không", "đạt" if r["req03_ok"] == "1" else "không"] for r in rows],
+          "lrrrrrrll")
+
     srcs = [ROOT / "docs" / "figures" / "soc_block.pdf"] + sorted((RES / "plots").glob("*.png"))
     for s in srcs:
         if s.exists():

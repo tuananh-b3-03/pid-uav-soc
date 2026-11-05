@@ -1,12 +1,42 @@
 \chapter{Kiến trúc phần cứng PID Engine}
 \label{ch:hw}
+% Số liệu chu kỳ sinh bởi model/pid_arch.py; register map sinh bởi model/regmap.py (docs/microarch.md, D14--D18).
+
 \section{Datapath}
-TODO (Tuần 4--7).
+Một bộ nhân $32\times32$ có dấu dùng chung (pipeline 2 tầng: tích 64 bit ở khối DSP, rồi làm tròn
+$+2^{sh-1}$, dịch số học $sh\in\{16,31\}$ và bão hòa), một ALU cộng/trừ bão hòa và một khối so sánh/kẹp.
+Thanh ghi làm việc giữ đúng 12 giá trị trung gian của Golden Model để so trực tiếp với trace.
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w4_datapath.png}
+  \caption{Datapath PID Engine}
+  \label{fig:w4-datapath}
+\end{figure}
+TODO (Tuần 5--7): kết quả tổng hợp \texttt{q\_mul}, số khối DSP, fmax.
+
 \section{FSM điều khiển}
-TODO.
+\input{tables/w4_schedule}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w4_schedule.png}
+  \caption{Lịch FSM ba kênh với một bộ nhân dùng chung}
+  \label{fig:w4-schedule}
+\end{figure}
+TODO: giải thích đường găng (D16).
+
 \section{Bộ nhân \texttt{q\_mul} và cộng bão hòa}
-TODO.
+TODO (Tuần 5).
+
 \section{Register map}
-TODO.
+\input{tables/regmap_global}
+\input{tables/regmap_channel}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w4_mmio_timing.png}
+  \caption{Dạng sóng MMIO của một vòng điều khiển}
+  \label{fig:w4-mmio}
+\end{figure}
+
 \section{Đa chu kỳ so với song song}
-TODO.
+\input{tables/w4_arch}
+TODO: lập luận D17.
