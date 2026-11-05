@@ -325,3 +325,5 @@ so với 3 879 register SoC đang dùng: chấp nhận được. Số liệu th�
 - **Mặt nạ RW** `PID_CH_RW_MASK = 16'h0BFF` sinh từ `regmap.py` (một nguồn).
 - **Không có iverilog/ModelSim trong môi trường soạn**: RTL được kiểm tĩnh (`model/test_pid_rtl_static.py`, 22 test, kèm
   đột biến) và bằng testbench tự kiểm chạy ở máy người dùng; kết quả mô phỏng thật nằm ở `results/w6_pid_tests.csv`.
+- **Hồi quy đột biến** (`model/run_mutations.py`): M1–M6 sửa RTL ở bản sao trong `tb/mut/`, không đụng `rtl/`; cả
+  6 phải bị `tb_pid_core` / `tb_pid_mmio` giết, kết quả `results/w6_mutations.csv`.

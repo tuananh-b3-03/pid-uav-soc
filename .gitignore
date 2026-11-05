@@ -43,3 +43,4 @@ fpga/qmul/db/
 fpga/qmul/incremental_db/
 fpga/qmul/qdb/
 fpga/qmul/output_files/
+tb/mut/

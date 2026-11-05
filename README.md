@@ -66,9 +66,10 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `model/pid_arch.py`, `test_pid_arch.py` | Mô hình chu kỳ FSM + datapath + MMIO; lập lịch tự động; chạy toàn bộ vector qua thanh ghi | Xong, 24 test |
 | `model/w4_figures.py` | Hình datapath, lịch FSM, dạng sóng MMIO (sinh từ mô hình) | Xong |
 | `docs/microarch.md`, `docs/vplan.md` | Vi kiến trúc cho RTL Tuần 5–6; kế hoạch kiểm chứng F1–F9 | Xong (Tuần 4) |
-| `rtl/pid/pid_core.v`, `pid_mmio.v` | FSM + datapath 12 chu kỳ/kênh, register file + CTRL/STATUS (D19) | Viết xong (Tuần 6); chờ mô phỏng |
+| `rtl/pid/pid_core.v`, `pid_mmio.v` | FSM + datapath 12 chu kỳ/kênh, register file + CTRL/STATUS (D19) | Xong (Tuần 6) |
 | `model/test_pid_rtl_static.py` | 22 test tĩnh: lịch RTL = mô hình, bố cục STATUS/CTRL = regmap, macro, cổng | Xong, 22 pass |
-| `tb/tb_pid_core.v`, `tb_pid_mmio.v`, `run_pid.do` | F4 (3 × 12 571 vector), F5 (3 kênh, CH_EN 1..7), F6 (8 ca); `model/gen_core_vectors.py`, `parse_pid_log.py` | Viết xong; chạy ở máy bạn |
+| `tb/tb_pid_core.v`, `tb_pid_mmio.v`, `run_pid.do` | F4 (3 × 12 571 vector), F5 (3 kênh, CH_EN 1..7), F6 (8 ca); `model/gen_core_vectors.py`, `parse_pid_log.py` | PASS (F4 37 713 bước, F5 2 400 bước + CH_EN 1…7, F6 8 ca) |
+| `model/run_mutations.py` | Hồi quy đột biến RTL M1–M6 (`make mutate`) → `results/w6_mutations.csv` | Xong |
 | `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn

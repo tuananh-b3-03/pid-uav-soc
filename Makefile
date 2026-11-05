@@ -1,7 +1,7 @@
 AXIS ?= roll
 PY ?= python3
 
-.PHONY: w6 pidsim test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
+.PHONY: w6 pidsim mutate test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
         fw fw_install sim sim_fw bench bench32k baseline fw_restore
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
@@ -82,3 +82,6 @@ w6: regmap
 pidsim: w6
 	cd tb && vsim -c -do run_pid.do
 	python model/parse_pid_log.py tb/transcript
+
+mutate:
+	python model/run_mutations.py

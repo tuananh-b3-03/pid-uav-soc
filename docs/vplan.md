@@ -12,7 +12,7 @@
 | F2 | `sat_addsub`: cộng/trừ bão hòa, cờ OVF | Biên ±MAX, MIN − 1, MAX + 1 + ngẫu nhiên | 0 mismatch | `fixed.q_add/q_sub` | 5 |
 | F3 | CMP: `frz`, clamp I, clamp u, SAT | Qua F4 (nhánh đã đếm ở D12) | Mỗi nhánh freeze e > 0 / e < 0, I kẹp trên / dưới, u kẹp trên / dưới ≥ 10 lần | trace Golden | 6 |
 | F4 | `pid_core` 1 kênh: thứ tự a–d, FIRST, D_SRC 0/1, AW_EN 0/1, preset I | 12 571 vector `tb/vectors/` | OUT, I_STATE, D_STATE, P_DBG, FLAGS: 0 mismatch; 12 thanh ghi làm việc khớp `vec_trace.csv` ở bước commit | Golden (vector) | 6 |
-| F5 | `pid_core` 3 kênh, CH_EN, lịch chu kỳ | Section `cl_roll/pitch/yaw` chạy đồng thời 3 kênh; CH_EN = mọi giá trị 0…7 | 0 mismatch; `CYCLE_LAST` = 12 × số kênh bật (36 cho 3 kênh); thanh ghi làm việc trùng **từng chu kỳ** với mô hình (dump chu kỳ từ `pid_arch.py`) | `pid_arch.py` | 6 |
+| F5 | `pid_core` 3 kênh, CH_EN, lịch chu kỳ | Section `cl_roll/pitch/yaw` chạy đồng thời 3 kênh; CH_EN = mọi giá trị 0…7 | 0 mismatch; `CYCLE_LAST` = 12 × số kênh bật (36 cho 3 kênh); 12 thanh ghi làm việc (`TRACE_KEYS`) trùng `vec_trace.csv` tại chu kỳ commit (s11) của **từng kênh**; FSM đi đủ s = 0…11 liên tục, 12 chu kỳ busy mỗi kênh (D19) | `pid_arch.py` | 6 |
 | F6 | `pid_mmio`: register map, reset, quyền RO/RW/W1/W1C, wstrb, ghi khi BUSY, CFG_ERR, SOFT_RST, DONE/BUSY, ID | Kịch bản = các test MMIO trong `test_pid_arch.py` | Từng test pass; đọc mọi thanh ghi sau reset = bảng `docs/regmap.md` | `regmap.py`, `pid_arch.py` | 6 |
 | F7 | Tích hợp SoC: firmware ghi/đọc qua bus thật | `sw/pid_test.c` trên `tb_soc` với `PID_MMIO_PRESENT`: chạy 64 bước vòng kín 3 trục, tự so với `bench_vectors.h` | `selfcheck_err` = 0; không treo pipeline; đo chu kỳ end-to-end | Golden (qua header) | 8 |
 | F8 | Tổng hợp: tài nguyên và timing | Quartus build toàn SoC | REQ-03: ≤ 3 khối DSP; REQ-04: fmax ≥ 50 MHz mọi timing model; không latch, không cảnh báo multiple driver | Fitter / TimeQuest | 7–8 |
@@ -48,5 +48,15 @@ cd tb && vsim -c -do run_pid.do      # (Tuần 6) F4–F6, in [PASS]/[FAIL] và 
 python model/parse_pid_log.py tb/transcript   # -> results/w6_pid_tests.csv
 ```
 
-Đột biến định kỳ (như D13): bỏ `+2^(sh−1)` trong `q_mul.v`, đảo thứ tự `pd`/`v`, bỏ điều kiện `e > 0` của `frz` →
-regression phải fail. Ghi kết quả vào báo cáo Chương 6.
+Đột biến định kỳ (như D13): `python model/run_mutations.py` (hoặc `make mutate`) chạy baseline M0 + 6 đột biến, mỗi
+đột biến một bản RTL sửa trong `tb/mut/<id>/`, kết quả ở `results/w6_mutations.csv`. Baseline phải PASS, mọi đột biến
+phải bị ít nhất một testbench giết. Ghi kết quả vào báo cáo Chương 6.
+
+| ID | Đột biến | Testbench dự kiến bắt |
+| --- | --- | --- |
+| M1 | `q_mul`: bỏ `+2^(sh−1)` (làm tròn) | `tb_pid_core` (out, work) |
+| M2 | `pid_core`: đảo thứ tự cộng `pd`/`v` | `tb_pid_core` |
+| M3 | `pid_core`: bỏ điều kiện `e > 0` của `frz` | `tb_pid_core` (flags, I) |
+| M4 | `pid_core`: bỏ bypass `q_y` ở s4 | `tb_pid_core` |
+| M5 | `pid_core`: OVF bỏ tràn của bộ nhân | `tb_pid_core` (flags) |
+| M6 | `pid_mmio`: ghi khi BUSY không bật WERR | `tb_pid_mmio` (ca 4) |
