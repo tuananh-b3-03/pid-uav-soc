@@ -233,9 +233,9 @@ u bão hòa 9 793; có OVF 7 237; bước FIRST 356 — vplan F4 yêu cầu ≥ 
 
 **D13 (bổ sung). SW baseline đo trên RV32I (ModelSim, 2026-11-05)**
 
-Firmware `sw/bench_main.c` (`-DNO_F32`, 3 biến thể: Q16.16 `__muldi3`, Q16.16 shift-add), chạy 64 bước vòng kín
+Firmware `sw/bench_main.c`, 3 biến thể: Q16.16 `__muldi3`, Q16.16 shift-add, float soft-float, chạy 64 bước vòng kín
 trên lõi RV32I qua `tb_soc +firmware`, bộ nhớ lý tưởng. Chi phí đo đã trừ (`overhead_pair` = 1, `overhead_mul_frame` = 6).
-`selfcheck_err` = 0 ở mọi dòng: u của lõi RV32I khớp Golden từng bit trên 64 bước.
+`selfcheck_err` = 0 ở mọi dòng Q16.16: u của lõi RV32I khớp Golden từng bit trên 64 bước.
 
 | Phép đo | min | mean | max (chu kỳ) | max @ 50 MHz | tải CPU @ 1 kHz |
 | --- | --- | --- | --- | --- | --- |
@@ -245,8 +245,12 @@ trên lõi RV32I qua `tb_soc +firmware`, bộ nhớ lý tưởng. Chi phí đo �
 | PID 3 kênh, int64 | 1326 | 4881 | 10131 | 202.6 µs | 20.3 % |
 | PID 1 kênh, shift-add | 235 | 1084 | 1889 | 37.8 µs | |
 | PID 3 kênh, shift-add | 738 | 3316 | 5719 | 114.4 µs | 11.4 % |
+| PID 1 kênh, soft-float | 868 | 2463 | 3272 | 65.4 µs | |
+| PID 3 kênh, soft-float | 2637 | 7276 | 9668 | 193.4 µs | 19.3 % |
 
 - Thời gian phụ thuộc dữ liệu (max gấp 2-3 lần min) vì `__muldi3` lặp theo số bit của toán hạng và nhánh bão hòa.
-- Biến thể soft-float không đo: build có float vượt IMEM 16 KB 5 960 byte. Ghi vào báo cáo như một kết quả
-  (thư viện float của libgcc không vừa IMEM), không phải thiếu sót.
+- Soft-float: build có float vượt IMEM 16 KB 5 960 byte, nên đo bằng IMEM 32 KB **chỉ trong mô phỏng**
+  (`make bench32k`, `soc_top` IMEM_AW = 13, code 22 344 byte). Các dòng int64/shift-add của lần chạy này trùng
+  từng chu kỳ với lần chạy 16 KB (bộ nhớ lý tưởng). Float không tự kiểm với Golden (khác định dạng số), cột
+  `selfcheck_err` để trống.
 - Giả định F_CLK = 50 MHz; đo lại trên board ở Tuần 9 với cùng firmware. Đây là mốc để so với bộ gia tốc PID phần cứng.

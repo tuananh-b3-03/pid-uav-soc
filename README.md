@@ -1,6 +1,7 @@
 # pid-uav-soc — Fixed-Point PID Flight Control Engine cho RISC-V UAV SoC
 
-Tuần 1 (PID float, plant tham chiếu, audit SoC) và Tuần 2 (Golden Model Q16.16/Q1.31 v0.9, phân tích lượng tử hóa) đã xong.
+Tuần 1 (PID float, plant tham chiếu, audit SoC), Tuần 2 (Golden Model Q16.16/Q1.31, phân tích lượng tử hóa) và
+Tuần 3 (Golden Model **v1.0** đóng băng ở tag `golden-v1.0`, test vector, C reference khớp bit, SW baseline đo trên RV32I) đã xong.
 
 ## Cài đặt (một lần)
 
@@ -19,8 +20,21 @@ pip install -r requirements.txt
 | Dò gain cho một trục | `make tune AXIS=roll` | `python model/tune_w1.py roll` |
 | Quét plant ±50 %, tune lại | `make sweep` | `python model/sweep_plant.py --retune` |
 | Phân tích float vs fixed (Tuần 2) | `make w2` | `python model/analyze.py` (`--quick` bỏ sweep Ts) |
+| Anti-windup và D-kick (Tuần 3) | `make w3` | `python model/w3_antiwindup.py` |
+| Sinh test vector + `sw/bench_vectors.h` | `make vectors` | `python model/gen_vectors.py` |
+| C reference trên host (gcc x86) | `make hosttest` | `cd sw; gcc -O2 -Wall -Wextra -o th.exe test_host.c pid_sw.c; .\th.exe ..\tb\vectors` |
+| Build / nạp firmware bring-up | `make fw` / `make fw_install` | `cd sw; make; make install` |
+| Self-test lõi trong ModelSim | `make sim` | `cd tb; vsim -c -do run_tb.do` |
+| Đo SW baseline (int64, shift-add) | `make bench` | xem mục Tuần 3 |
+| Đo cả soft-float (IMEM 32 KB, **chỉ mô phỏng**) | `make bench32k` | xem mục Tuần 3 |
+| Sinh bảng/hình cho báo cáo | `python report/scripts/make_tables.py` | như bên trái |
+| Đưa firmware bring-up về `tb/` sau khi đo | `make fw_restore` | `Copy-Item tb\firmware_bringup.hex tb\firmware.hex` |
 
 Kết quả ra `results/` (CSV) và `results/plots/` (PNG).
+
+Trên Windows, các target firmware/ModelSim cần `riscv-none-elf-gcc`, `vsim` và bộ lệnh Unix của Git for Windows
+trong PATH: `$env:Path += ";D:\Git\usr\bin"` (đường dẫn theo nơi cài Git). Nếu Python báo `UnicodeEncodeError`,
+chạy `$env:PYTHONUTF8 = 1` trước.
 
 ## Có gì sẵn
 
@@ -33,11 +47,19 @@ Kết quả ra `results/` (CSV) và `results/plots/` (PNG).
 | `model/run_w1_step.py` | Mô phỏng vòng kín 3 trục, đo rise/overshoot/settle, vẽ đồ thị | Xong |
 | `model/tune_w1.py` | Grid search gain, ưu tiên Kp nhỏ nhất đạt chỉ tiêu | Xong |
 | `model/sweep_plant.py` | Quét J, τ_m, k_u × {0.5, 1, 1.5}: độ bền gain danh định, `--retune` để tune lại từng plant, kiểm dải Q16.16 | Xong (81/81 plant đạt sau tune lại) |
-| `model/pid_fixed.py` | **Golden Model v0.9** bit-accurate: thứ tự phép toán a–d, anti-windup, FIRST, D_SRC, cờ SAT/AWF/OVF, trace 12 thanh ghi làm việc | Xong (Tuần 2) |
+| `model/pid_fixed.py` | **Golden Model v1.0** bit-accurate (tag `golden-v1.0`): thứ tự phép toán a–d, anti-windup, FIRST, D_SRC, preset I_STATE, cờ SAT/AWF/OVF, trace 12 thanh ghi làm việc | Đóng băng (Tuần 3) |
 | `model/test_pid_fixed.py` | pytest: luật tràn bit [63:47]/[63:62] của RTL, `>>` ≡ `>>>`, tuân thủ đặc tả 5000 bước, khớp bit với Tuần 1, RMS Δu < 1 | Xong, 23 test |
 | `model/analyze.py` | Bảng lượng tử hóa hệ số, float vs fixed, sweep định dạng × Ts, range analysis ca xấu nhất | Xong (Tuần 2) |
-| `docs/spec.md` | Đặc tả: audit SoC, REQ-01…07, plant tham chiếu, chỉ tiêu | Xong (Tuần 1) |
-| `docs/decisions.md` | Decision log: rời rạc hóa, định dạng, làm tròn, thứ tự phép toán, chính sách tràn | Xong (Tuần 2) |
+| `model/w3_antiwindup.py` | So sánh none / limit / clamping / back-calculation; định lượng D-kick | Xong (Tuần 3) |
+| `model/gen_vectors.py`, `test_w3_vectors.py` | 12 571 bước vector (directed, random, vòng kín) → `tb/vectors/`; pytest phát lại qua Golden | Xong (Tuần 3) |
+| `model/parse_bench_log.py` | Transcript ModelSim → `results/w3_sw_baseline.csv` | Xong (Tuần 3) |
+| `sw/q16.h`, `sw/pid_sw.c`, `sw/test_host.c` | C reference khớp bit với Golden (0 mismatch -O0…-Os); `pid_sw_sa.c` dùng nhân shift-add | Xong (Tuần 3) |
+| `sw/bench_main.c`, `sw/host.mk` | Firmware đo chu kỳ trên RV32I (tự kiểm với Golden); `host.mk` chạy test trên PC | Xong (Tuần 3) |
+| `rtl/periph/cyc_cnt.v` | Bộ đếm chu kỳ 64 bit qua MMIO 0x0002_0150 | Xong, dùng trong đo baseline |
+| `docs/spec.md` | Đặc tả: audit SoC, REQ-01…07, plant tham chiếu, chỉ tiêu, lập luận accelerator (mục 5) | Xong (Tuần 1, bổ sung Tuần 3) |
+| `docs/decisions.md` | Decision log D1–D13: rời rạc hóa, định dạng, làm tròn, thứ tự phép toán, tràn, anti-windup, D-kick, vector, C reference | Xong (Tuần 3) |
+| `docs/figures/soc_block.pdf` | Sơ đồ khối SoC có PID Engine (nguồn `soc_block_svg.py` → `soc_block.svg`) | Xong |
+| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn
 
@@ -54,6 +76,30 @@ Gain hiện tại tune cho plant tham chiếu 3DR Iris. Đuôi tiến chậm v�
 `python model/analyze.py` → `results/w2_coef_quant.csv`, `w2_float_vs_fixed.csv`, `w2_format_ts.csv`, `w2_range.csv`,
 `w2_closed_loop_fixed.csv` (chuỗi r, y, u dạng hex cho gen_vectors Tuần 3) và `results/plots/w2_float_vs_fixed.png`,
 `w2_format_ts.png`. Kết luận và số liệu ở `docs/decisions.md`. Commit, gắn tag `w2-done`.
+
+## Tuần 3 — kết quả
+
+- **Anti-windup:** chọn clamping (conditional integration): overshoot 0 % sau bão hòa, không cần phép nhân thứ 5 (D9).
+- **D-kick:** D trên error đẩy u vượt U_max ở cả 3 trục; mặc định D_SRC = 1 (D trên measurement) (D10).
+- **Vector:** `tb/vectors/` 12 571 bước, tất định; `vec_trace.csv` (1.9 MB) không commit, sinh lại bằng `make vectors` (D12).
+- **C reference:** 0 mismatch trên toàn bộ vector (D13).
+- **SW baseline trên RV32I** (`results/w3_sw_baseline.csv`): PID 3 kênh cần tối đa 10 131 chu kỳ (int64) / 5 719 chu kỳ
+  (shift-add), tức 20 % / 11 % CPU ở 1 kHz, 50 MHz, trong khi REQ-05 cho ≤ 1 % → lý do làm accelerator (`docs/spec.md` mục 5).
+  Soft-float (19.3 %) vượt IMEM 16 KB nên chỉ đo bằng `make bench32k` (IMEM 32 KB trong mô phỏng).
+
+Đo lại baseline (Windows PowerShell, từ gốc repo):
+
+```powershell
+$env:Path += ";D:\Git\usr\bin"
+make bench32k        # hoặc: make bench (không có soft-float)
+make fw_restore
+```
+
+## Báo cáo (Overleaf)
+
+1. `python report/scripts/make_tables.py` (mỗi khi `results/` đổi): bảng ra `report/tables/`, hình ra `report/figures/`.
+2. Nén thư mục `report/` thành zip, Overleaf → New Project → Upload Project; Menu → Compiler → **XeLaTeX**.
+3. Không gõ tay số liệu vào `.tex`: sửa CSV/script rồi sinh lại bảng.
 
 ## Quy ước bất biến
 

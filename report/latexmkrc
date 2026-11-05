@@ -1,0 +1,3 @@
+# Biên dịch bằng XeLaTeX (tiếng Việt, font Unicode). Overleaf: Menu → Compiler → XeLaTeX.
+$pdf_mode = 5;
+$out_dir = '.';

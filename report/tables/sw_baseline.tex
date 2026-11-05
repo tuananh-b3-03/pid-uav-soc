@@ -1,0 +1,23 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{SW baseline trên lõi RV32I (ModelSim, 64 bước vòng kín, chu kỳ đồng hồ; tải CPU ở 1~kHz, 50~MHz)}
+\label{tab:sw-baseline}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrrrr}
+\toprule
+Biến thể & Phạm vi & min & mean & max & max (\si{\micro\second}) & Tải CPU (\%) & Lỗi \\
+\midrule
+Q16.16 int64 (\_\_muldi3) & 1 phép nhân & 52 & 260 & 780 & 15.6 & -- & 0 \\
+Q16.16 shift-add & 1 phép nhân & 11 & 168 & 384 & 7.68 & -- & 0 \\
+Q16.16 int64 (\_\_muldi3) & 1 kênh & 431 & 1620 & 3366 & 67.32 & -- & 0 \\
+Q16.16 int64 (\_\_muldi3) & 3 kênh & 1326 & 4881 & 10131 & 202.62 & 20.3 & 0 \\
+Q16.16 shift-add & 1 kênh & 235 & 1084 & 1889 & 37.78 & -- & 0 \\
+Q16.16 shift-add & 3 kênh & 738 & 3316 & 5719 & 114.38 & 11.4 & 0 \\
+float soft-float & 1 kênh & 868 & 2463 & 3272 & 65.44 & -- & -- \\
+float soft-float & 3 kênh & 2637 & 7276 & 9668 & 193.36 & 19.3 & -- \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

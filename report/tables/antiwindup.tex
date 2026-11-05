@@ -1,0 +1,22 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{So sánh các phương pháp chống bão hòa tích phân (roll, nhiễu ngược chiều 120~\%)}
+\label{tab:antiwindup}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrr}
+\toprule
+Phương pháp & Hiện thực & Thoát bão hòa (ms) & Overshoot (\%) & Vào $\pm$2~\% (ms) & $\max|\Delta\omega|$ (deg/s) \\
+\midrule
+none & float & 385 & 965.8 & $>$1850 (chưa ổn định) & -- \\
+limit & float & 202 & 17.3 & 1361.0 & -- \\
+clamp & float & 193 & 0.0 & 1353.0 & -- \\
+backcalc & float & 185 & 0.0 & $>$1850 (chưa ổn định) & -- \\
+none & fixed\_Q16.16 & 385 & 965.8 & $>$1850 (chưa ổn định) & 0.0093 \\
+limit & fixed\_Q16.16 & 202 & 17.3 & 1361.0 & 0.0049 \\
+clamp & fixed\_Q16.16 & 193 & 0.0 & 1353.0 & 0.0047 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

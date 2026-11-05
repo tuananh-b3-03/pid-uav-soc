@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Đáp ứng bậc của PID float trên plant tham chiếu (có nhiễu gyro)}
+\label{tab:w1-metrics}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrrl}
+\toprule
+Trục & Rise (ms) & Overshoot (\%) & Settle (ms) & Sai lệch xác lập (deg/s) & Kết quả \\
+\midrule
+roll & 35 & 4.5 & 49 & -1.46 & PASS \\
+pitch & 33 & 4.4 & 48 & -1.41 & PASS \\
+yaw & 52 & 5.5 & 208 & -1.04 & PASS \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

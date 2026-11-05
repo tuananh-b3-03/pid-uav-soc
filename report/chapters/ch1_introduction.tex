@@ -1,0 +1,29 @@
+\chapter{Giới thiệu}
+\label{ch:intro}
+
+\section{Bài toán điều khiển tốc độ góc cho UAV}
+TODO: vòng rate loop 1~kHz, ba trục roll/pitch/yaw, yêu cầu thời gian thực.
+
+\section{Vì sao cần bộ gia tốc khi RV32I không có lệnh nhân}
+\label{sec:motivation}
+Lõi RV32I của đề tài không có M-extension, nên phép nhân 64 bit trong PID Q16.16 được trình biên dịch
+thay bằng lời gọi \texttt{\_\_muldi3} của libgcc. Bảng~\ref{tab:sw-baseline} là số chu kỳ đo trên chính lõi
+này trong ModelSim (Tuần~3, \texttt{results/w3\_sw\_baseline.csv}).
+
+\input{tables/sw_baseline}
+
+TODO: diễn giải theo \texttt{docs/spec.md} mục~5: so với ngân sách REQ-05, so sánh ba phương án
+(giữ phần mềm, thêm M-extension, bộ gia tốc MMIO).
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{soc_block.pdf}
+  \caption{Sơ đồ khối SoC với PID Engine}
+  \label{fig:soc-block}
+\end{figure}
+
+\section{Mục tiêu và yêu cầu định lượng}
+TODO: bảng REQ-01…07 (\texttt{docs/spec.md} mục~2).
+
+\section{Đóng góp và cấu trúc báo cáo}
+TODO.

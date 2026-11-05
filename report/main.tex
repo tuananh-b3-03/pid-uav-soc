@@ -1,0 +1,50 @@
+% report/main.tex — biên dịch bằng XeLaTeX (latexmk hoặc Overleaf: Compiler = XeLaTeX).
+% Mọi bảng số liệu sinh từ results/*.csv bằng scripts/make_tables.py → tables/*.tex.
+% Không gõ tay con số vào file .tex. Nếu trường có template, chép nội dung chapters/ sang template đó.
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Termes}          % có sẵn trong TeX Live / Overleaf, đủ dấu tiếng Việt
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=0.9]
+% babel-vietnamese có trên Overleaf/TeX Live đầy đủ; nếu thiếu thì dùng tạm tiếng Anh cho ngắt dòng
+\IfFileExists{vietnamese.ldf}{\usepackage[vietnamese,english]{babel}\newcommand{\vnlang}{\selectlanguage{vietnamese}}}
+  {\usepackage[english]{babel}\newcommand{\vnlang}{}}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,multirow,adjustbox}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{caption,subcaption}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\sisetup{group-separator={\,}, output-decimal-marker={.}}
+
+\title{Thiết kế và hiện thực bộ điều khiển PID dấu phẩy cố định\\
+       làm bộ gia tốc phần cứng cho SoC RISC-V trên FPGA\\[0.5em]
+       \large Fixed-Point PID Flight Control Engine for a RISC-V UAV SoC}
+\author{Họ tên sinh viên \\ MSSV}
+\date{\today}
+
+\begin{document}
+\vnlang
+\maketitle
+\begin{abstract}
+TODO (Tuần 12): tóm tắt bài toán, kiến trúc, kết quả chính đối chiếu REQ-01…07.
+\end{abstract}
+\tableofcontents
+\listoffigures
+\listoftables
+
+\include{chapters/ch1_introduction}
+\include{chapters/ch2_background}
+\include{chapters/ch3_modeling}
+\include{chapters/ch4_hardware}
+\include{chapters/ch5_integration}
+\include{chapters/ch6_results}
+\include{chapters/ch7_conclusion}
+
+\bibliographystyle{ieeetr}
+\bibliography{references}
+\end{document}

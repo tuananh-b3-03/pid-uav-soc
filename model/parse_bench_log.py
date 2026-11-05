@@ -49,6 +49,8 @@ def main():
                 print(f"bỏ qua {name}: n = 0 (không đo)")
                 continue
             variant, scope = META[name]
+            if name.endswith("_F32"):
+                err = ""   # float không so bit với Golden (khác định dạng số): cột err của firmware không có nghĩa
             load = mx / (F_CLK / LOOP_HZ) * 100 if scope == "3 kênh" else ""
             rows.append(dict(bench=name, variant=variant, scope=scope, cycles_min=mn,
                              cycles_mean=mean, cycles_max=mx, n=n, selfcheck_err=err,

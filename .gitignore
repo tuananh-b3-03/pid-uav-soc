@@ -27,3 +27,11 @@ report/*.synctex.gz
 fpga/c5_pin_model_dump.txt
 sw/build_host/
 tb/vectors/vec_trace.csv
+report/*.fdb_latexmk
+report/*.fls
+report/*.xdv
+report/*.lof
+report/*.lot
+report/*.bbl
+report/*.blg
+report/chapters/*.aux

@@ -1,0 +1,48 @@
+\chapter{Mô hình hóa hệ thống và Golden Model}
+\label{ch:modeling}
+
+\section{Mô hình plant}
+TODO: motor lag, vật rắn, gyro; tham số 3DR Iris (\texttt{docs/spec.md} mục~3).
+
+\section{PID float và chỉ tiêu đáp ứng}
+\input{tables/w1_metrics}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w1_step_float.png}
+  \caption{Đáp ứng bậc ba trục, PID float}
+  \label{fig:w1-step}
+\end{figure}
+
+\section{Rời rạc hóa}
+TODO: D1.
+
+\section{Golden Model bit-accurate}
+TODO: thứ tự phép toán (D4), chính sách tràn (D5), ngữ nghĩa v1.0 (D11).
+
+\section{Phân tích lượng tử hóa}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w2_float_vs_fixed.png}
+  \caption{Vòng kín: float so với fixed-point Q16.16/Q1.31}
+  \label{fig:w2-float-fixed}
+\end{figure}
+TODO: D2, D3, D6, D7.
+
+\section{Anti-windup và derivative kick}
+\input{tables/antiwindup}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w3_antiwindup.png}
+  \caption{So sánh các phương pháp chống bão hòa tích phân}
+  \label{fig:w3-aw}
+\end{figure}
+\input{tables/dkick}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w3_dkick.png}
+  \caption{Derivative kick: D trên error so với D trên measurement}
+  \label{fig:w3-dkick}
+\end{figure}
+
+\section{Test vector và C reference}
+TODO: D12, D13.

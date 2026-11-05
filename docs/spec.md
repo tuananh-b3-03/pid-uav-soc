@@ -20,6 +20,8 @@ SoC hiện tại: lõi RV32I 5 tầng viết mới (`rtl/core/`) + `rtl/soc_top.
 
 Vùng không ánh xạ: ghi bị bỏ qua, đọc trả 0, không stall.
 
+`soc_top` có tham số `IMEM_AW` (mặc định 12 = 16 KB, là cấu hình FPGA). `IMEM_AW = 13` (32 KB, `sw/link_sim32k.ld`) **chỉ dùng trong mô phỏng** để đo baseline soft-float vốn không vừa 16 KB (`make bench32k`); không đặt 13 trong Quartus.
+
 ### 1.2 Giao thức bus dữ liệu (MEM stage ↔ ngoại vi)
 
 | Câu hỏi | Trả lời (đọc từ RTL) |
@@ -110,3 +112,38 @@ PID engine **không phụ thuộc plant**: gain là thanh ghi ghi lúc chạy, c
 | Overshoot | ≤ 10 % | ≤ 10 % |
 | Settling time (±5 %) | ≤ 200 ms | ≤ 400 ms |
 | Sai lệch xác lập | ≈ 0 (có tích phân) | ≈ 0 |
+
+## 5. Lập luận cho PID accelerator (Chương 1 báo cáo)
+
+**Giả thuyết Tuần 1:** RV32I không có M-extension, nên `(int64_t)a*b` biên dịch thành lời gọi `__muldi3` của libgcc
+(vòng lặp shift-add), mỗi phép nhân Q16.16 tốn cỡ hàng trăm chu kỳ.
+
+**Số đo Tuần 3** (`results/w3_sw_baseline.csv`, ModelSim, lõi RV32I của dự án, bộ nhớ lý tưởng, 64 bước vòng kín,
+`selfcheck_err` = 0, quy đổi ở 50 MHz):
+
+| Biến thể | 1 phép nhân Q16.16 (min / mean / max) | PID 1 kênh (mean / max) | PID 3 kênh (mean / max) | Tải CPU @ 1 kHz (max) |
+| --- | --- | --- | --- | --- |
+| Q16.16 qua int64 (`__muldi3`) | 52 / 260 / 780 | 1620 / 3366 | 4881 / 10 131 | 20.3 % |
+| Q16.16, nhân shift-add viết tay | 11 / 168 / 384 | 1084 / 1889 | 3316 / 5719 | 11.4 % |
+| float soft-float (`__mulsf3`, `__addsf3`; IMEM 32 KB, chỉ mô phỏng) | — | 2463 / 3272 | 7276 / 9668 | 19.3 % |
+
+Giả thuyết được xác nhận: một phép nhân tốn trung bình 260 chu kỳ. REQ-05 cho phép ≤ 500 chu kỳ mỗi vòng 1 kHz
+(1 %, kể cả MMIO), còn PID phần mềm 3 kênh cần tới 10 131 chu kỳ ở ca xấu nhất, tức **gấp khoảng 20 lần** ngân sách.
+Thời gian còn phụ thuộc dữ liệu (max gấp 2–3 lần min), gây jitter cho vòng điều khiển. Soft-float chậm hơn int64 ở
+trung bình (7276 so với 4881 chu kỳ cho 3 kênh) nhưng ổn định hơn ở ca xấu nhất (9668 so với 10 131), và cần thêm
+~6 KB code: firmware float vượt IMEM 16 KB, nên không phải phương án thực tế trên SoC này.
+
+**Ba phương án:**
+
+| | Giữ PID phần mềm | Thêm M-extension (`mul`, `mulh`) vào lõi | PID accelerator MMIO (đề tài) |
+| --- | --- | --- | --- |
+| Chu kỳ CPU / vòng 3 kênh | 10 131 int64, 9668 float (đo) | ước lượng ~450 (chưa đo): mỗi q_mul còn ~12–15 lệnh cho ghép 64 bit, làm tròn, bão hòa | ≤ 100 chu kỳ tính (REQ-01) + vài chục chu kỳ MMIO; CPU rảnh trong lúc tính |
+| Tải CPU @ 1 kHz | 19–20 % | ~1 %, sát ngưỡng REQ-05 | < 1 % (REQ-05) |
+| Thời gian xác định | Không (phụ thuộc dữ liệu) | Gần như có | Có (FSM cố định) |
+| Khớp bit với Golden | Phụ thuộc compiler và code C | Phụ thuộc compiler và code C | Bảo đảm bằng phần cứng, kiểm bằng vector (REQ-02) |
+| Tác động lên lõi | Không | Sửa EX stage, có thể hạ fmax, đổi `-march=rv32im` | Không sửa lõi; thêm 1 slave trên bus |
+| Lợi ích chung | — | Mọi phép nhân của mọi chương trình | Chỉ PID |
+
+**Kết luận:** M-extension là phương án hợp lý nếu mục tiêu là tăng tốc tổng quát, nhưng vẫn để CPU chạy toàn bộ
+vòng PID và bão hòa trong phần mềm. Accelerator đạt REQ-01/05 với dư địa, thời gian xác định và khớp bit theo
+thiết kế, nên được chọn. Phương án M-extension được trình bày như so sánh, và có thể đo ở mục future work.
