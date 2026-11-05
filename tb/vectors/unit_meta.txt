@@ -1,0 +1,9 @@
+seed 20261112
+qmul 206450
+satadd 102450
+clamp 53675
+qmul_ovf 85856
+qmul_sh31 103225
+satadd_ovf 11396
+clamp_lt 17199
+clamp_gt 16564

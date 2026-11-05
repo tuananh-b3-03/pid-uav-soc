@@ -3,6 +3,7 @@
 Tuần 1 (PID float, plant tham chiếu, audit SoC), Tuần 2 (Golden Model Q16.16/Q1.31, phân tích lượng tử hóa) và
 Tuần 3 (Golden Model **v1.0** đóng băng ở tag `golden-v1.0`, test vector, C reference khớp bit, SW baseline đo trên RV32I) đã xong.
 Tuần 4: register map, vi kiến trúc (datapath, FSM, lịch 36 chu kỳ cho 3 kênh) và vplan, kiểm bằng mô hình chu kỳ khớp bit.
+Tuần 5: RTL các khối số học `q_mul`, `sat_addsub`, `clamp_cmp` + testbench tự kiểm + tổng hợp riêng `q_mul`.
 
 ## Cài đặt (một lần)
 
@@ -30,6 +31,8 @@ pip install -r requirements.txt
 | Đo cả soft-float (IMEM 32 KB, **chỉ mô phỏng**) | `make bench32k` | xem mục Tuần 3 |
 | Sinh register map (md, `.h`, `.vh`, `.tex`) (Tuần 4) | `make regmap` | `python model/regmap.py` |
 | Mô hình kiến trúc chu kỳ + hình (Tuần 4) | `make w4` | `python model/pid_arch.py` (`--quick` bỏ bớt) |
+| Vector + test đơn vị RTL (Tuần 5) | `make unit` | `python model/gen_unit_vectors.py; cd tb; vsim -c -do run_unit.do; cd ..; python model/parse_unit_log.py tb/transcript` |
+| Tổng hợp riêng `q_mul` (Tuần 5) | `make qmul_synth` | `cd fpga/qmul; quartus_sh --flow compile q_mul_synth; cd ../..; python model/parse_quartus.py q_mul_synth` |
 | Sinh bảng/hình cho báo cáo | `python report/scripts/make_tables.py` | như bên trái |
 | Đưa firmware bring-up về `tb/` sau khi đo | `make fw_restore` | `Copy-Item tb\firmware_bringup.hex tb\firmware.hex` |
 
@@ -66,6 +69,10 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `model/pid_arch.py`, `test_pid_arch.py` | Mô hình chu kỳ FSM + datapath + MMIO; lập lịch tự động; chạy toàn bộ vector qua thanh ghi | Xong, 24 test |
 | `model/w4_figures.py` | Hình datapath, lịch FSM, dạng sóng MMIO (sinh từ mô hình) | Xong |
 | `docs/microarch.md`, `docs/vplan.md` | Vi kiến trúc cho RTL Tuần 5–6; kế hoạch kiểm chứng F1–F9 | Xong (Tuần 4) |
+| `rtl/pid/q_mul.v`, `sat_addsub.v`, `clamp_cmp.v` | Khối số học của datapath (microarch mục 2.1–2.2) | Xong (Tuần 5), 3 testbench PASS |
+| `model/gen_unit_vectors.py` | Vector F1–F3 từ `fixed.py` + mô hình phương trình bit của RTL đối chiếu Golden | Xong (Tuần 5) |
+| `tb/tb_q_mul.v`, `tb_sat_add.v`, `tb_clamp_cmp.v`, `tb/run_unit.do` | Testbench tự kiểm, in `RESULT` + `[PASS]/[FAIL]`; `model/parse_unit_log.py` → `results/w5_unit_tests.csv` | Xong (Tuần 5) |
+| `fpga/qmul/`, `model/parse_quartus.py` | Project Quartus tổng hợp riêng `q_mul` (virtual pin, 50 MHz); parser → `results/synth_<rev>.csv` | Xong (Tuần 5): `q_mul` 3 DSP, 120 MHz |
 | `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn
@@ -113,6 +120,24 @@ make fw_restore
 - Đặc tả cho RTL: `docs/microarch.md`; vplan: `docs/vplan.md`. Hình: `results/plots/w4_*.png`.
 
 Commit, gắn tag `w4-done`.
+
+## Tuần 5 — việc của bạn
+
+PowerShell, từ gốc repo (không cần activate venv):
+
+```powershell
+$env:PYTHONUTF8 = 1
+$env:Path += ";D:\Git\usr\bin"                      # nếu dùng make
+.venv\Scripts\python.exe model\gen_unit_vectors.py   # ~16 MB vector, không commit (.gitignore)
+cd tb; vsim -c -do run_unit.do; cd ..
+.venv\Scripts\python.exe model\parse_unit_log.py tb\transcript      # phải in "TẤT CẢ PASS"
+cd fpga\qmul; quartus_sh --flow compile q_mul_synth; cd ..\..
+.venv\Scripts\python.exe model\parse_quartus.py q_mul_synth          # DSP (REQ-03 ≤ 3), fmax
+```
+
+Kết quả cần có: `results/w5_unit_tests.csv` (3 testbench PASS, 0 mismatch, latency_err 0) và
+`results/synth_q_mul_synth.csv`. Gửi hai file này để điền D19 và chọn độ trễ bộ nhân cuối cùng.
+Commit, gắn tag `w5-done`.
 
 ## Báo cáo (Overleaf)
 

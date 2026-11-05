@@ -1,0 +1,29 @@
+# q_mul_synth.qsf — Week 5: stand-alone synthesis of rtl/pid/q_mul.v (REQ-03 DSP count, fmax)
+# Run (from fpga/qmul):  quartus_sh --flow compile q_mul_synth
+# Then:                  python ../../model/parse_quartus.py q_mul_synth
+set_global_assignment -name FAMILY "Cyclone V"
+set_global_assignment -name DEVICE 5CSXFC6D6F31C6
+set_global_assignment -name TOP_LEVEL_ENTITY q_mul_synth_top
+set_global_assignment -name VERILOG_FILE ../../rtl/pid/q_mul.v
+set_global_assignment -name VERILOG_FILE q_mul_synth_top.v
+set_global_assignment -name SDC_FILE q_mul_synth.sdc
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+
+# Clock on the real CLOCK_50 pin; everything else virtual (no I/O timing)
+set_location_assignment PIN_AF14 -to clk
+set_instance_assignment -name VIRTUAL_PIN ON -to rst_n
+set_instance_assignment -name VIRTUAL_PIN ON -to a0_in[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to a1_in[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to b0_in[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to b1_in[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to sel_in
+set_instance_assignment -name VIRTUAL_PIN ON -to sh31_in
+set_instance_assignment -name VIRTUAL_PIN ON -to valid_in
+set_instance_assignment -name VIRTUAL_PIN ON -to tag_in[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to y_out[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to ovf_out
+set_instance_assignment -name VIRTUAL_PIN ON -to valid_out
+set_instance_assignment -name VIRTUAL_PIN ON -to tag_out[*]
+
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"

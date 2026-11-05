@@ -309,3 +309,45 @@ phức tạp hơn; mô hình đã chứng minh khớp bit, giữ làm phương �
 Register file 3 kênh (≈ 1 540 bit) và thanh ghi làm việc (≈ 550 bit) dùng flip-flop: mux toán hạng cần đọc nhiều
 thanh ghi cùng chu kỳ, M10K chỉ có 1–2 cổng đọc và đọc registered sẽ thêm 1 chu kỳ mỗi op. Tổng ≈ 2 150 register,
 so với 3 879 register SoC đang dùng: chấp nhận được. Số liệu thật lấy từ Fitter ở Tuần 7.
+
+## D19. RTL khối số học (Tuần 5): `q_mul`, `sat_addsub`, `clamp_cmp`
+
+- **`q_mul.v`**: pipeline 2 tầng đúng microarch 2.1. Tầng 1 `p_q = a*b` (64 bit có dấu); tầng 2 cộng hằng làm tròn
+  (`2^15` hoặc `2^30`), lấy `r[47:16]` / `r[62:31]`, bão hòa theo luật tràn D5. Mang `tag` theo phép nhân để
+  `pid_core` biết ghi kết quả vào thanh ghi làm việc nào. Thanh ghi dữ liệu **không reset** để Quartus gói `p_q`
+  vào thanh ghi ra của khối DSP; chỉ bit valid có reset bất đồng bộ như phần còn lại của SoC.
+- **`sat_addsub.v`**: tổ hợp, mở rộng dấu 33 bit, tràn khi `s[32] ≠ s[31]`. **`clamp_cmp.v`**: tổ hợp, hai bộ so
+  sánh có dấu, `y = lt ? lo : gt ? hi : x` (cùng thứ tự với `clamp()` của Python). Thanh ghi kết quả nằm trong
+  `pid_core` (độ trễ 1 như lịch Tuần 4).
+- **Kiểm phương trình trước khi mô phỏng**: `model/gen_unit_vectors.py` viết lại từng biểu thức bit của ba file RTL
+  bằng Python (`rtl_q_mul`, `rtl_sat_addsub`, `rtl_clamp`) và so với `fixed.py` trên mọi vector, nên lỗi lát bit hoặc
+  điều kiện tràn bị bắt ngay khi sinh vector. ModelSim kiểm phần còn lại (cú pháp, ngữ nghĩa signed của Verilog,
+  pipeline, độ trễ).
+- **Vector** (seed 20261112, `tb/vectors/unit_meta.txt`): `q_mul` 206 450 (1 225 cặp biên × 2 shift, 4 000 ca tie
+  làm tròn chính xác, 100 000 ngẫu nhiên mỗi shift; 85 856 ca tràn), `sat_addsub` 102 450 (11 396 tràn),
+  `clamp_cmp` 53 675 (17 199 x < lo, 16 564 x > hi). `tb_q_mul` phát liên tiếp có bubble ngẫu nhiên 1/8 chu kỳ và
+  toán hạng rác khi bubble, kiểm độ trễ đúng 2 chu kỳ và mỗi phép nhân ra đúng một lần.
+- **Tổng hợp riêng** (`fpga/qmul/`): `q_mul` kẹp giữa thanh ghi phát (có mux 2:1 mô phỏng mux toán hạng thật) và
+  chân ảo, ràng buộc 50 MHz như SoC (`results/synth_q_mul_synth.csv`, Quartus Prime Lite 25.1, Cyclone V):
+
+  | Chỉ tiêu | Kết quả | Yêu cầu |
+  | --- | --- | --- |
+  | Khối DSP | **3 / 112** (2 khối "Two Independent 18x18" + 1 khối "Sum of two 18x18") | REQ-03: ≤ 3 → đạt, **đúng bằng ngưỡng** |
+  | ALM / register | 189 / 179 | — |
+  | Fmax (Slow 85C / Slow 0C) | 120.19 / 118.12 MHz | ≥ 50 MHz (REQ-04) |
+  | Slack setup xấu nhất (20 ns) | +11.534 ns | ≥ 0 |
+  | Slack hold xấu nhất | +0.119 ns | ≥ 0 |
+
+  Nhân có dấu 32×32 tốn 3 khối DSP trên Cyclone V (ghép từ các phép nhân 18×18), nên REQ-03 hết dư địa: mọi phép
+  nhân khác trong `pid_core` (nếu lỡ viết thêm) sẽ vượt ngưỡng. Quy tắc cho Tuần 6: **chỉ có một lời gọi `q_mul`
+  trong toàn bộ `pid_core`**, và kiểm lại Total DSP Blocks của cả SoC ở Tuần 7. Slack dư 11.5 ns nên giữ 2 tầng
+  (L_MUL = 2, 36 chu kỳ cho 3 kênh); không cần tầng 3. Phương án thu về 1 tầng chưa thử vì không cần.
+- **Kết quả ModelSim** (`results/w5_unit_tests.csv`, `tb/run_unit.do`): cả ba testbench PASS.
+
+  | Testbench | Vector | Mismatch | Ghi chú |
+  | --- | --- | --- | --- |
+  | `tb_q_mul` | 206 450 | 0 | độ trễ sai 0, trùng lặp 0, 30 033 bubble, 236 489 chu kỳ |
+  | `tb_sat_add` | 102 450 | 0 | 11 396 ca tràn |
+  | `tb_clamp_cmp` | 53 675 | 0 | 17 199 ca x < lo, 16 564 ca x > hi |
+
+  Các phương trình bit viết bằng Python đã khớp Golden trước đó, và RTL khớp ngay lần chạy đầu tiên.

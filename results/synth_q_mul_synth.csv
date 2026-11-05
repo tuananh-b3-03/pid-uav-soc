@@ -1,0 +1,2 @@
+revision,fitter_status,quartus,alms,registers,dsp_blocks,dsp_available,mem_bits,fmax_slow85_mhz,rfmax_slow85_mhz,fmax_slow0_mhz,rfmax_slow0_mhz,worst_setup_slack_ns,worst_hold_slack_ns,req04_fmax_ok,req03_dsp_ok
+q_mul_synth,Successful,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,189,179,3,112,0,120.19,120.19,118.12,118.12,11.534,0.119,1,1

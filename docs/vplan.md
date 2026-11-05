@@ -18,6 +18,16 @@
 | F8 | Tổng hợp: tài nguyên và timing | Quartus build toàn SoC | REQ-03: ≤ 3 khối DSP; REQ-04: fmax ≥ 50 MHz mọi timing model; không latch, không cảnh báo multiple driver | Fitter / TimeQuest | 7–8 |
 | F9 | HIL vòng kín | `hil_host.py --backend fpga` so `--backend golden` | REQ-07: 0 mismatch | Golden | 10 |
 
+## Trạng thái
+
+| ID | Trạng thái |
+| --- | --- |
+| F1 | **Đạt** (Tuần 5): `tb_q_mul`, 206 450 vector, 0 mismatch, độ trễ đúng 2 chu kỳ, 0 trùng lặp |
+| F2 | **Đạt** (Tuần 5): `tb_sat_add`, 102 450 vector, 0 mismatch |
+| F3 | Đơn vị **đạt** (Tuần 5): `tb_clamp_cmp`, 53 675 vector, 0 mismatch; phần kiểm nhánh qua F4 còn lại cho Tuần 6 |
+| F8 (một phần) | `q_mul` riêng: 3 DSP (REQ-03 đạt, đúng ngưỡng), fmax 120.19 MHz (Slow 85C); cả SoC làm ở Tuần 7–8 |
+| F4–F9 | Chưa bắt đầu |
+
 ## Ca biên bắt buộc của F6 (`tb_pid_mmio.v`)
 
 1. Sau reset: CTRL = 0x0000_7770, STATUS = 0x0000_0070, ID = 0x5049_4410, mọi thanh ghi kênh = 0, ô dự trữ đọc 0.

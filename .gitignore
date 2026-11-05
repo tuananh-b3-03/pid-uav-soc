@@ -35,3 +35,11 @@ report/*.lot
 report/*.bbl
 report/*.blg
 report/chapters/*.aux
+# Week 5: unit vectors (regenerate: python model/gen_unit_vectors.py), q_mul synthesis outputs
+tb/vectors/qmul_vec.hex
+tb/vectors/satadd_vec.hex
+tb/vectors/clamp_vec.hex
+fpga/qmul/db/
+fpga/qmul/incremental_db/
+fpga/qmul/qdb/
+fpga/qmul/output_files/
