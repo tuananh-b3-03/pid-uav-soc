@@ -1,7 +1,7 @@
 AXIS ?= roll
 PY ?= python3
 
-.PHONY: test w1 tune sweep w2 w3 w4 regmap vectors hosttest unitvec unit qmul_synth \
+.PHONY: w6 pidsim test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
         fw fw_install sim sim_fw bench bench32k baseline fw_restore
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
@@ -35,18 +35,6 @@ regmap:
 
 w4: regmap
 	$(PY) model/pid_arch.py
-
-# --- Week 5: arithmetic units (ModelSim) and stand-alone q_mul synthesis (Quartus)
-unitvec:
-	$(PY) model/gen_unit_vectors.py
-
-unit: unitvec             # tb_q_mul, tb_sat_add, tb_clamp_cmp -> results/w5_unit_tests.csv
-	cd tb && vsim -c -do run_unit.do
-	$(PY) model/parse_unit_log.py tb/transcript
-
-qmul_synth:               # DSP count (REQ-03) and fmax of q_mul -> results/synth_q_mul_synth.csv
-	cd fpga/qmul && quartus_sh --flow compile q_mul_synth
-	$(PY) model/parse_quartus.py q_mul_synth
 
 hosttest: vectors
 	$(MAKE) -C sw -f host.mk test test_sa bench
@@ -86,3 +74,11 @@ baseline:                 # re-parse the last transcript
 
 fw_restore:               # bring-up firmware back into tb/ (fpga/ untouched by bench)
 	cp tb/firmware_bringup.hex tb/firmware.hex
+
+w6: regmap
+	python model/gen_core_vectors.py
+	python -m pytest model/test_pid_rtl_static.py -q
+
+pidsim: w6
+	cd tb && vsim -c -do run_pid.do
+	python model/parse_pid_log.py tb/transcript

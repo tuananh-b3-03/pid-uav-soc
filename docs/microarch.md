@@ -155,7 +155,7 @@ DONE ≈ 36 chu kỳ + 3 `lw` OUT + chi phí lệnh ≈ 60–80 chu kỳ, tức 
 | `rtl/pid/q_mul.v` | Mục 2.1 | `tb_q_mul.v`: ca biên `test_fixed.py` + ngẫu nhiên (F1) |
 | `rtl/pid/sat_addsub.v` | ALU mục 2.2 | `tb_sat_add.v` (F2) |
 | `rtl/pid/clamp_cmp.v` | CMP mục 2.2 | trong `tb_pid_core` (F3) |
-| `rtl/pid/pid_core.v` | FSM + microcode mục 3, thanh ghi làm việc, commit | `tb_pid_core.v` + vector + trace (F4, F5) |
+| `rtl/pid/pid_core.v` | FSM + microcode mục 3, thanh ghi làm việc, commit (bypass `q_y` ở s4/s5, xem D19) | `tb_pid_core.v` + vector + trace (F4, F5) |
 | `rtl/pid/pid_mmio.v` | Register file, giải mã, CTRL/STATUS, cổng slave `soc_top` | `tb_pid_mmio.v` (F6) |
 
 Kế hoạch kiểm chứng chi tiết: `docs/vplan.md`.

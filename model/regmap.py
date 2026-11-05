@@ -273,6 +273,9 @@ def gen_vh() -> str:
         for f in r.fields:
             L.append(f"`define PID_{r.name}_{f.name:<12} {f.lsb}")
             L.append(f"`define PID_{r.name}_{f.name + '_W':<12} {f.width}")
+    rw = sum(1 << (r.off >> 2) for r in CHANNEL if r.access == "RW")
+    L += ["", "// Bit i = 1: thanh ghi kênh có word index i là RW (ghi được từ bus khi không BUSY)",
+          f"`define PID_CH_RW_MASK     16'h{rw:04X}"]
     L += [f"`define PID_STATUS_RESET    32'h{STATUS.reset_value:08X}",
           f"`define PID_CTRL_RESET      32'h{CTRL.reset_value:08X}", "", "`endif", ""]
     return "\n".join(L)

@@ -59,6 +59,9 @@
 `define PID_STATUS_OVF_W        3
 `define PID_STATUS_CFG_ERR      20
 `define PID_STATUS_CFG_ERR_W    3
+
+// Bit i = 1: thanh ghi kênh có word index i là RW (ghi được từ bus khi không BUSY)
+`define PID_CH_RW_MASK     16'h0BFF
 `define PID_STATUS_RESET    32'h00000070
 `define PID_CTRL_RESET      32'h00007770
 
