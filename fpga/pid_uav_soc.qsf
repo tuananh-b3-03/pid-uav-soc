@@ -31,6 +31,15 @@ set_global_assignment -name VERILOG_FILE ../rtl/periph/uart_tx.v
 set_global_assignment -name VERILOG_FILE ../rtl/periph/uart_rx.v
 set_global_assignment -name VERILOG_FILE ../rtl/periph/uart.v
 set_global_assignment -name VERILOG_FILE ../rtl/periph/cyc_cnt.v
+# ---- PID engine (Week 7): rtl/pid + PID_MMIO_PRESENT ----
+set_global_assignment -name SEARCH_PATH ../rtl/pid
+set_global_assignment -name VERILOG_MACRO "PID_MMIO_PRESENT=1"
+set_global_assignment -name VERILOG_INCLUDE_FILE ../rtl/pid/pid_regs.vh
+set_global_assignment -name VERILOG_FILE ../rtl/pid/q_mul.v
+set_global_assignment -name VERILOG_FILE ../rtl/pid/sat_addsub.v
+set_global_assignment -name VERILOG_FILE ../rtl/pid/clamp_cmp.v
+set_global_assignment -name VERILOG_FILE ../rtl/pid/pid_core.v
+set_global_assignment -name VERILOG_FILE ../rtl/pid/pid_mmio.v
 set_global_assignment -name VERILOG_FILE ../rtl/soc_top.v
 set_global_assignment -name VERILOG_FILE de10_standard_top.v
 set_global_assignment -name SDC_FILE pid_uav_soc.sdc

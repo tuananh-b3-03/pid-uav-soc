@@ -1,7 +1,7 @@
 AXIS ?= roll
 PY ?= python3
 
-.PHONY: w6 pidsim mutate test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
+.PHONY: w6 pidsim mutate w7sim w7fw w7synth test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
         fw fw_install sim sim_fw bench bench32k baseline fw_restore
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
@@ -85,3 +85,15 @@ pidsim: w6
 
 mutate:
 	python model/run_mutations.py
+
+# Week 7: SoC with the PID engine (PID_MMIO_PRESENT)
+w7sim:                    # self-test, scratch bank then real engine
+	cd tb && vsim -c -do run_tb.do
+	cd tb && vsim -c -do "set PID 1; do run_tb.do"
+
+w7fw: fw_install          # bring-up firmware on the SoC with the engine
+	cd tb && vsim -c -do "set PID 1; set FW 1; set CYC 800000; do run_tb.do"
+
+w7synth:                  # full SoC build + F8 summary
+	cd fpga && quartus_sh --flow compile pid_uav_soc
+	python model/parse_quartus.py pid_uav_soc --compare results/w7_synth_baseline_nopid.csv

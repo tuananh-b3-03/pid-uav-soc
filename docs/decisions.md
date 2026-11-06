@@ -327,3 +327,44 @@ so với 3 879 register SoC đang dùng: chấp nhận được. Số liệu th�
   đột biến) và bằng testbench tự kiểm chạy ở máy người dùng; kết quả mô phỏng thật nằm ở `results/w6_pid_tests.csv`.
 - **Hồi quy đột biến** (`model/run_mutations.py`): M1–M6 sửa RTL ở bản sao trong `tb/mut/`, không đụng `rtl/`; cả
   6 phải bị `tb_pid_core` / `tb_pid_mmio` giết, kết quả `results/w6_mutations.csv`.
+
+## D20. Tích hợp PID Engine vào SoC (Tuần 7)
+
+- **Cửa sổ 0x0002_0000 không đổi**: `soc_top` đã có cổng slave từ Tuần 1; bật engine bằng macro `PID_MMIO_PRESENT`
+  (Quartus: `VERILOG_MACRO` trong `pid_uav_soc.qsf`; ModelSim: `set PID 1` trong `run_tb.do`). Không có macro, ngân hàng
+  scratch 64 × 32 bit trả lời như cũ, nên SoC vẫn build/mô phỏng được khi không có engine.
+- **Self-test `tb_soc` test 9** đổi từ offset 0x00 / 0x13 sang 0x40 (KP kênh 0) / 0x53 (byte 3 của OUT_MAX kênh 0): hai ô
+  này RW ở cả scratch bank lẫn `pid_mmio`, nên một chương trình tự kiểm chạy được ở hai bản build. Mã báo kết quả vẫn
+  ghi vào 0x0002_0000 (= CTRL khi có engine): 0x600D_000C và 0xBAD0_00NN có CH_EN = 0, nên không bao giờ khởi động
+  phép tính (START với CH_EN = 0 chỉ bật DONE).
+- **Firmware bring-up** (`sw/main.c`) đọc ID: có engine thì chạy 1 bước kênh 0 (KP = 1, SP = 2, MEAS = 0.5 → u = 1.5,
+  CYCLE_LAST = 12) và in qua UART; không có engine thì kiểm ghi/đọc KP như scratch.
+- **F8** đo bằng `model/parse_quartus.py --compare results/w7_synth_baseline_nopid.csv`: tổng DSP (REQ-03), fmax mọi
+  model (REQ-04), latch và multiple driver từ `map.rpt`, tài nguyên riêng `pid_mmio` / `pid_core` / `q_mul`. Bản build
+  không có engine (Tuần 1–3): 2 811 ALM, 3 879 register, 0 DSP, 63.35 MHz (Slow 85 °C).
+
+**Kết quả F8 (Quartus 25.1 Lite, `results/w7_synth_compare.csv`, firmware bring-up trong IMEM):**
+
+| | Không có engine | Có engine | Ghi chú |
+| --- | --- | --- | --- |
+| ALM | 2 811 | 3 645 (+834) | `pid_mmio` 1 881, trong đó `pid_core` 706, `q_mul` 49 |
+| Register | 3 879 | 4 004 (+125) | `pid_mmio` 2 227 (`pid_core` 423, `q_mul` 40) |
+| DSP | 0 | 3 | REQ-03 đạt (≤ 3), toàn bộ ở `q_mul` |
+| fmax Slow 85 °C / 0 °C | 63.35 / 64.17 MHz | 66.26 / 66.62 MHz | REQ-04 đạt (≥ 50); setup slack 4.907 ns, hold 0.167 ns |
+| Latch / multiple driver | 0 / 0 | 0 / 0 | 1 cảnh báo 10240 là biến vòng for ở `regfile.v`, không sinh latch |
+
+Chênh ALM/register nhỏ hơn kích thước `pid_mmio` vì ngân hàng scratch 64 × 32 bit (≈ 2 048 flip-flop) không còn được
+nối khi có `PID_MMIO_PRESENT`. Register file + thanh ghi làm việc thật ≈ 2 230 register, sát ước lượng 2 150 ở D18.
+fmax cao hơn bản không có engine là do biến thiên của Fitter (đường găng vẫn ở lõi CPU), không phải do engine.
+
+**Kết quả mô phỏng SoC (ModelSim, Tuần 7):**
+
+| Chạy | Kết quả |
+| --- | --- |
+| Self-test, bản scratch bank | `[PASS] all 12 tests passed in 4378 cycles` |
+| Self-test, `set PID 1` (`pid_mmio`) | `[PASS] all 12 tests passed in 4378 cycles`: cùng số chu kỳ, cả 12 test đạt với engine thật |
+| Firmware bring-up, `set PID 1; set FW 1` | `PID engine ID ok, u=0x00018000 cyc=0x0000000C -> PID compute ok`: CPU cấu hình, START, poll DONE, đọc OUT qua bus thật |
+
+Lỗi gặp khi tích hợp: firmware đầu tiên tính địa chỉ kênh 0 là `0 × 0x40` (trùng khối chung) thay vì `0x40 × (k + 1)`; engine
+tính ra u = 0 vì kênh 0 chưa được cấu hình. Sửa bằng macro `PID_CH_ADDR` của `sw/pid_regs.h`. F7 đầy đủ (64 bước vòng
+kín 3 trục tự so với `bench_vectors.h`) thuộc Tuần 8.

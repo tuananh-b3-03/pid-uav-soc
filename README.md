@@ -70,6 +70,8 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `model/test_pid_rtl_static.py` | 22 test tĩnh: lịch RTL = mô hình, bố cục STATUS/CTRL = regmap, macro, cổng | Xong, 22 pass |
 | `tb/tb_pid_core.v`, `tb_pid_mmio.v`, `run_pid.do` | F4 (3 × 12 571 vector), F5 (3 kênh, CH_EN 1..7), F6 (8 ca); `model/gen_core_vectors.py`, `parse_pid_log.py` | PASS (F4 37 713 bước, F5 2 400 bước + CH_EN 1…7, F6 8 ca) |
 | `model/run_mutations.py` | Hồi quy đột biến RTL M1–M6 (`make mutate`) → `results/w6_mutations.csv` | Xong |
+| `tb/tb_soc.v`, `tb/run_tb.do` (`set PID 1`), `sw/main.c` | SoC có PID engine: self-test 12 test chạy với cả scratch bank và `pid_mmio`; firmware kiểm ID + 1 bước tính (D20) | Tuần 7 |
+| `fpga/pid_uav_soc.qsf`, `model/parse_quartus.py --compare` | Build toàn SoC có PID engine: DSP, fmax, latch, tài nguyên theo entity → `results/w7_synth_compare.csv` (F8) | Tuần 7 |
 | `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn
