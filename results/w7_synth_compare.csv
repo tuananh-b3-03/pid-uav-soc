@@ -1,0 +1,9 @@
+metric,baseline,with_pid,delta
+alms,2811,3645,+834.00
+registers,3879,4004,+125.00
+dsp_blocks,0,3,+3.00
+mem_bits,262144,262144,+0.00
+fmax_slow85_mhz,63.35,66.26,+2.91
+fmax_slow0_mhz,64.17,66.62,+2.45
+worst_setup_slack_ns,4.214,4.907,+0.69
+worst_hold_slack_ns,0.168,0.167,-0.00

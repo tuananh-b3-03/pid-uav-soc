@@ -7,10 +7,14 @@
 //                  runs 12 tests:
 //                    1 arithmetic        2 logic/shift/compare  3 forwarding
 //                    4 load-use hazard   5 byte/half ld/st       6 branches
-//                    7 JAL/JALR          8 IMEM data-port read   9 PID MMIO
+//                    7 JAL/JALR          8 IMEM data-port read   9 PID MMIO (ch0 KP / OUT_MAX)
 //                   10 GPIO             11 UART TX->RX loopback 12 cycle counter
-//                  The program reports through the PID window (0x0002_0000):
-//                    0x00018000          : first MMIO write (Q16.16 1.5), checked
+//                  Test 9 writes KP of PID channel 0 (0x0002_0040, Q16.16 1.5) and
+//                  one byte of its OUT_MAX (0x0002_0053): RW in both the scratch
+//                  bank and the real pid_mmio, so the test runs in both builds.
+//                  The program reports through 0x0002_0000 (PID CTRL; the codes
+//                  below never start the engine with CH_EN != 0):
+//                    0x00018000 @0x40    : first write to 0x0002_0040, checked
 //                    0x600D_00NN         : all NN tests passed      -> [PASS]
 //                    0xBAD0_00NN         : test NN failed           -> [FAIL]
 //                  UART TX is looped back to RX.
@@ -22,6 +26,7 @@
 //   Run (from the tb/ directory):
 //     vsim -c -do run_tb.do                      (self-test)
 //     vsim -c -do "set FW 1; do run_tb.do"       (firmware.hex from sw/, make install)
+//     add "set PID 1;" to either: real PID engine (+define+PID_MMIO_PRESENT)
 //   The "cannot open firmware.hex" readmem warning in self-test mode is
 //   harmless: the embedded program overwrites IMEM before reset is released.
 //==============================================================================
@@ -246,12 +251,12 @@ module tb_soc;
         prog[173] = 32'h0a209063;  // 02b4: bne  x1, x2, fail
         prog[174] = 32'h00900f93;  // 02b8: addi x31, x0, 9      # ---- TEST 9: MMIO write/read PID window 0x00020000
         prog[175] = 32'h000180b7;  // 02bc: lui  x1, 0x00018
-        prog[176] = 32'h001a2023;  // 02c0: sw   x1, 0(x20)
-        prog[177] = 32'h000a2103;  // 02c4: lw   x2, 0(x20)
+        prog[176] = 32'h041a2023;  // 02c0: sw   x1, 64(x20)    # ch0 KP
+        prog[177] = 32'h040a2103;  // 02c4: lw   x2, 64(x20)
         prog[178] = 32'h08209663;  // 02c8: bne  x1, x2, fail
         prog[179] = 32'h05a00193;  // 02cc: addi x3, x0, 90
-        prog[180] = 32'h003a09a3;  // 02d0: sb   x3, 19(x20)
-        prog[181] = 32'h013a4203;  // 02d4: lbu  x4, 19(x20)
+        prog[180] = 32'h043a09a3;  // 02d0: sb   x3, 83(x20)    # ch0 OUT_MAX byte 3
+        prog[181] = 32'h053a4203;  // 02d4: lbu  x4, 83(x20)
         prog[182] = 32'h06419e63;  // 02d8: bne  x3, x4, fail
         prog[183] = 32'h00a00f93;  // 02dc: addi x31, x0, 10      # ---- TEST 10: GPIO out / in
         prog[184] = 32'h15500093;  // 02e0: addi x1, x0, 341
@@ -297,6 +302,7 @@ module tb_soc;
     //--------------------------------------------------------------------------
     integer cycle      = 0;
     integer mmio_count = 0;
+    integer kp_count   = 0;
     reg     done       = 1'b0;
     reg     passed     = 1'b0;
     reg     first_ok   = 1'b0;
@@ -305,12 +311,18 @@ module tb_soc;
     always @(posedge clk) begin
         if (rst_n) cycle <= cycle + 1;
         if (rst_n && !done && dut.dmem_we && dut.dmem_ready &&
+            dut.dmem_addr == 32'h0002_0040) begin
+            kp_count = kp_count + 1;
+            $display("[%0t] MMIO write 0x00020040 <= 0x%08h (wstrb=%b)",
+                     $time, dut.dmem_wdata, dut.dmem_wstrb);
+            if (kp_count == 1)
+                first_ok = (dut.dmem_wdata == 32'h0001_8000) && (dut.dmem_wstrb == 4'b1111);
+        end
+        if (rst_n && !done && dut.dmem_we && dut.dmem_ready &&
             dut.dmem_addr == 32'h0002_0000) begin
             mmio_count = mmio_count + 1;
             $display("[%0t] MMIO write 0x00020000 <= 0x%08h (wstrb=%b)",
                      $time, dut.dmem_wdata, dut.dmem_wstrb);
-            if (mmio_count == 1)
-                first_ok = (dut.dmem_wdata == 32'h0001_8000) && (dut.dmem_wstrb == 4'b1111);
             if (dut.dmem_wdata[31:16] == 16'h600D) begin
                 done   = 1'b1;
                 passed = (dut.dmem_wdata[15:0] == NUM_TESTS);
@@ -375,14 +387,18 @@ module tb_soc;
             $display("[FAIL] timeout after %0d cycles (last test id x31 = %0d)",
                      cycle, dut.u_core.u_regfile.regs[31]);
         end else if (!first_ok) begin
-            $display("[FAIL] first MMIO write to 0x00020000 was not 0x00018000");
+            $display("[FAIL] first MMIO write to 0x00020040 was not 0x00018000");
         end else if (!passed) begin
             $display("[FAIL] self-test reported 0x%08h (failing test %0d)",
                      fail_code, fail_code[15:0]);
         end else if (gpio_out != 10'h155) begin
             $display("[FAIL] gpio_out = 0x%03h, expected 0x155", gpio_out);
         end else begin
-            $display("[PASS] all %0d tests passed in %0d cycles", NUM_TESTS, cycle);
+`ifdef PID_MMIO_PRESENT
+            $display("[PASS] all %0d tests passed in %0d cycles (PID engine: pid_mmio)", NUM_TESTS, cycle);
+`else
+            $display("[PASS] all %0d tests passed in %0d cycles (PID window: scratch bank)", NUM_TESTS, cycle);
+`endif
         end
         $display("------------------------------------------------------------");
         $finish;
