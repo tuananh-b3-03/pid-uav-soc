@@ -74,6 +74,7 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `fpga/pid_uav_soc.qsf`, `model/parse_quartus.py --compare` | Build toàn SoC có PID engine: DSP, fmax, latch, tài nguyên theo entity → `results/w7_synth_compare.csv` (F8) | Tuần 7 |
 | `sw/pid_hw.h`, `sw/pid_test.c` | Driver inline cho PID Engine; firmware F7: 64 bước vòng kín 3 trục trên engine thật, tự kiểm với Golden, đo chu kỳ end-to-end (`make w8`) | Tuần 8 |
 | `model/parse_hw_log.py` | Log F7 → `results/w8_hw_loop.csv`, `w8_speedup.csv` (tăng tốc so với SW Tuần 3, CPU load REQ-05), `plots/w8_speedup.png` | Tuần 8 |
+| `sw/hil_fw.c`, `hil/hil_host.py`, `hil/scenarios/` | HIL: giao thức UART khung + CRC-8, kịch bản E1–E3, backend golden / sim (RTL, `make hil_sim`) / fpga; `tb_soc` có chế độ `+uart_in` (D22) | Xong trên RTL (Tuần 9: 6 400 bước, 0 mismatch); board ở Tuần 10 |
 | `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
 
 ## Tuần 1 — việc của bạn

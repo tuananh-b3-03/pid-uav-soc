@@ -16,7 +16,7 @@
 | F6 | `pid_mmio`: register map, reset, quyền RO/RW/W1/W1C, wstrb, ghi khi BUSY, CFG_ERR, SOFT_RST, DONE/BUSY, ID | Kịch bản = các test MMIO trong `test_pid_arch.py` | Từng test pass; đọc mọi thanh ghi sau reset = bảng `docs/regmap.md` | `regmap.py`, `pid_arch.py` | 6 |
 | F7 | Tích hợp SoC: firmware ghi/đọc qua bus thật | `sw/pid_test.c` trên `tb_soc` với `PID_MMIO_PRESENT`: chạy 64 bước vòng kín 3 trục, tự so với `bench_vectors.h` | `selfcheck_err` = 0; không treo pipeline; đo chu kỳ end-to-end | Golden (qua header) |8 (ĐẠT: 64×3 khớp bit, STATUS sạch, 69 chu kỳ/vòng, D21) |
 | F8 | Tổng hợp: tài nguyên và timing | Quartus build toàn SoC | REQ-03: ≤ 3 khối DSP; REQ-04: fmax ≥ 50 MHz mọi timing model; không latch, không cảnh báo multiple driver | Fitter / TimeQuest | 7–8 |
-| F9 | HIL vòng kín | `hil_host.py --backend fpga` so `--backend golden` | REQ-07: 0 mismatch | Golden | 10 |
+| F9 | HIL vòng kín | `hil_host.py --backend fpga` so `--backend golden`; trước khi có board: `--backend sim` (RTL SoC trong ModelSim, phát lại lock-step, D22) | REQ-07: 0 mismatch; REQ-06 qua E2 (AW_EN), E3 (D_SRC) | Golden (shadow từng bước) | 9 (sim: ĐẠT, 6 400 bước 0 mismatch, D22), 10 (board) |
 
 ## Ca biên bắt buộc của F6 (`tb_pid_mmio.v`)
 

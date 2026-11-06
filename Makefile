@@ -2,7 +2,8 @@ AXIS ?= roll
 PY ?= python3
 
 .PHONY: w6 pidsim mutate w7sim w7fw w7synth w8 test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
-        fw fw_install sim sim_fw bench bench32k baseline fw_restore
+        fw fw_install sim sim_fw bench bench32k baseline fw_restore \
+        hil_golden hil_fw_sim hil_sim hil_fw_board
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
 # the Unix tools of Git for Windows (cp, rm, sh) on PATH, e.g.
@@ -73,7 +74,7 @@ baseline:                 # re-parse the last transcript
 	$(PY) model/parse_bench_log.py tb/transcript --source modelsim
 
 fw_restore:               # bring-up firmware back into tb/ (fpga/ untouched by bench)
-	cp tb/firmware_bringup.hex tb/firmware.hex
+	$(PY) -c "import shutil; shutil.copy('tb/firmware_bringup.hex', 'tb/firmware.hex')"
 
 w6: regmap
 	python model/gen_core_vectors.py
@@ -105,3 +106,21 @@ w8:
 	$(PY) -c "import shutil; shutil.copy('sw/build/firmware.hex', 'tb/firmware.hex')"
 	cd tb && vsim -c -do "set PID 1; set FW 1; set CYC 2000000; do run_tb.do"
 	$(PY) model/parse_hw_log.py tb/transcript
+
+# Week 9: HIL. Plant on the PC (hil/hil_host.py), PID on the SoC; protocol in sw/hil_fw.c (D22).
+#   hil_golden    closed loop with the Golden Model only (reference logs, metrics, figure)
+#   hil_sim       hil_fw.c at 8 clocks/bit in tb/firmware.hex, then every scenario replayed on the RTL SoC
+#   hil_fw_board  hil_fw.c at 115200 baud -> sw/build/firmware.hex (for fpga/ in Week 10; not copied)
+# After hil_sim, `make fw_restore` puts the bring-up firmware back into tb/.
+hil_golden:
+	$(PY) hil/hil_host.py --backend golden --scenario all
+
+hil_fw_sim:
+	$(MAKE) -C sw -B SRCS_C=hil_fw.c EXTRA=-DHIL_BAUDDIV=8
+	$(PY) -c "import shutil; shutil.copy('sw/build/firmware.hex', 'tb/firmware.hex')"
+
+hil_sim: hil_fw_sim
+	$(PY) hil/hil_host.py --backend sim --scenario all
+
+hil_fw_board:
+	$(MAKE) -C sw -B SRCS_C=hil_fw.c

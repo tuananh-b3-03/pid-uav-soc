@@ -8,11 +8,16 @@
 #                                                 ; 32 KB IMEM, simulation only (soft-float bench)
 #     vsim -c -do "set PID 1; do run_tb.do"       ; same, with the real PID engine
 #     vsim -c -do "set PID 1; set FW 1; do run_tb.do"   (Week 7: rtl/pid + PID_MMIO_PRESENT)
+#     vsim -c -do "set PID 1; set FW 1; set STIM hil_stim.hex; set BAUD 8; do run_tb.do"
+#                                                 ; Week 9 HIL replay (hil/hil_host.py --backend sim)
 # ==============================================================================
 if {![info exists FW]} { set FW 0 }
 if {![info exists CYC]} { set CYC 2000000 }
 if {![info exists IMEM_AW]} { set IMEM_AW 12 }
 if {![info exists PID]} { set PID 0 }
+if {![info exists STIM]} { set STIM "" }
+if {![info exists BAUD]} { set BAUD 434 }
+if {![info exists UOUT]} { set UOUT "hil_tx.hex" }
 
 set PID_DEF ""
 set PID_SRC ""
@@ -41,7 +46,9 @@ eval vlog -work work +incdir+../rtl/core $PID_DEF $PID_SRC \
     ../rtl/soc_top.v \
     tb_soc.v
 
-if {$FW} {
+if {$FW && $STIM ne ""} {
+    vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW work.tb_soc +firmware +cycles=$CYC +baud=$BAUD +uart_in=$STIM +uart_out=$UOUT
+} elseif {$FW} {
     vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW work.tb_soc +firmware +cycles=$CYC
 } else {
     vsim -c -onfinish stop work.tb_soc

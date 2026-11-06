@@ -63,7 +63,7 @@ Vùng không ánh xạ: ghi bị bỏ qua, đọc trả 0, không stall.
 | REQ-04 | fmax toàn SoC sau tích hợp | ≥ 50 MHz (CLOCK_50; baseline 63.35 MHz) | TimeQuest, mọi timing model | 8 |
 | REQ-05 | CPU load PID @ 1 kHz | ≤ 1 % | Cycle counter end-to-end | 8 (đo: 0.138 %, D21) |
 | REQ-06 | Anti-windup, chống D-kick, giới hạn ra cấu hình được | Có, qua thanh ghi | Test F4 + HIL E2, E3 | 6, 11 |
-| REQ-07 | HIL vòng kín trùng bit với mô phỏng | 0 mismatch | `hil_host.py --backend fpga` vs `golden` | 10 |
+| REQ-07 | HIL vòng kín trùng bit với mô phỏng | 0 mismatch | `hil_host.py --backend fpga` vs `golden` | 9 trên RTL (đạt, D22), 10 trên board |
 
 ## 3. Plant tham chiếu (rate loop)
 

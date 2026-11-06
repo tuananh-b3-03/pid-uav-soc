@@ -22,6 +22,13 @@
 //   +firmware    : keep the IMEM image loaded from firmware.hex (sw/ build),
 //                  run +cycles=N clocks (default 2,000,000) and print UART
 //                  output. No pass/fail check.
+//   +firmware +uart_in=F +uart_out=G [+baud=N]   (Week 9, HIL replay)
+//                  drive uart_rxd from stimulus file F (one 12-bit hex entry
+//                  per line: 0x0XX send byte XX, 0x1KK wait until KK more
+//                  bytes came back from the DUT, 0xF00 end), write every byte
+//                  the DUT transmits to G (2 hex digits per line), bit period
+//                  N clocks (default 434 = 115200). Stops at 0xF00 or when a
+//                  wait exceeds +cycles clocks. Produced by hil/hil_host.py.
 //
 //   Run (from the tb/ directory):
 //     vsim -c -do run_tb.do                      (self-test)
@@ -36,7 +43,8 @@
 module tb_soc;
 
     localparam CLK_PERIOD_NS = 20;                    // 50 MHz
-    localparam BAUD_DIV      = 434;                   // 115200 @ 50 MHz
+    localparam BAUD_DIV      = 434;                   // 115200 @ 50 MHz (default of baud_div)
+    localparam STIM_MAX      = 262144;                // stimulus entries (HIL replay)
     localparam TIMEOUT_CYC   = 200000;
     localparam NUM_TESTS     = 12;
 
@@ -51,7 +59,11 @@ module tb_soc;
     always #(CLK_PERIOD_NS / 2) clk = ~clk;
 
     // UART loopback in self-test mode, idle line with real firmware
-    assign uart_rxd = use_firmware ? 1'b1 : uart_txd;
+    // HIL replay mode: the stimulus driver below owns the line (idle = 1)
+    reg        stim_rxd = 1'b1;
+    reg        use_stim = 1'b0;
+    integer    baud_div = BAUD_DIV;
+    assign uart_rxd = use_firmware ? stim_rxd : uart_txd;
 
     soc_top #(
         .IMEM_INIT_FILE ("firmware.hex"),
@@ -310,7 +322,7 @@ module tb_soc;
 
     always @(posedge clk) begin
         if (rst_n) cycle <= cycle + 1;
-        if (rst_n && !done && dut.dmem_we && dut.dmem_ready &&
+        if (rst_n && !done && !use_stim && dut.dmem_we && dut.dmem_ready &&
             dut.dmem_addr == 32'h0002_0040) begin
             kp_count = kp_count + 1;
             $display("[%0t] MMIO write 0x00020040 <= 0x%08h (wstrb=%b)",
@@ -318,7 +330,7 @@ module tb_soc;
             if (kp_count == 1)
                 first_ok = (dut.dmem_wdata == 32'h0001_8000) && (dut.dmem_wstrb == 4'b1111);
         end
-        if (rst_n && !done && dut.dmem_we && dut.dmem_ready &&
+        if (rst_n && !done && !use_stim && dut.dmem_we && dut.dmem_ready &&
             dut.dmem_addr == 32'h0002_0000) begin
             mmio_count = mmio_count + 1;
             $display("[%0t] MMIO write 0x00020000 <= 0x%08h (wstrb=%b)",
@@ -340,21 +352,81 @@ module tb_soc;
     //--------------------------------------------------------------------------
     reg [7:0] urx_byte;
     integer   ub;
+    integer   uout_fd  = 0;                               // +uart_out file
+    integer   uout_cnt = 0;                               // bytes received from the DUT
     initial begin : uart_monitor
         forever begin
             @(negedge uart_txd);
-            repeat (BAUD_DIV / 2) @(posedge clk);         // middle of start bit
+            repeat (baud_div / 2) @(posedge clk);         // middle of start bit
             for (ub = 0; ub < 8; ub = ub + 1) begin
-                repeat (BAUD_DIV) @(posedge clk);
+                repeat (baud_div) @(posedge clk);
                 urx_byte[ub] = uart_txd;
             end
-            repeat (BAUD_DIV) @(posedge clk);             // stop bit
-            if (use_firmware)
+            repeat (baud_div) @(posedge clk);             // stop bit
+            if (use_stim) begin
+                if (uout_fd != 0) $fdisplay(uout_fd, "%02h", urx_byte);
+                uout_cnt = uout_cnt + 1;
+            end else if (use_firmware)
                 $write("%c", urx_byte);
             else
                 $display("[%0t] UART TX byte 0x%02h '%c'", $time, urx_byte, urx_byte);
         end
     end
+
+    //--------------------------------------------------------------------------
+    // HIL replay stimulus (Week 9): host->SoC bytes, lock-step on DUT replies
+    //--------------------------------------------------------------------------
+    reg [11:0] stim [0:STIM_MAX-1];
+    reg [1023:0] stim_file, uout_file;
+    integer    sp, ib, expect_cnt, sent_cnt, wait_cyc, nwait;
+    reg        stim_done = 1'b0;
+    reg        stim_ok   = 1'b0;
+
+    task send_byte(input [7:0] b);
+        begin
+            stim_rxd = 1'b0;                                       // start bit
+            repeat (baud_div) @(posedge clk);
+            for (ib = 0; ib < 8; ib = ib + 1) begin
+                stim_rxd = b[ib];
+                repeat (baud_div) @(posedge clk);
+            end
+            stim_rxd = 1'b1;                                       // stop bit
+            repeat (baud_div) @(posedge clk);
+        end
+    endtask
+
+    task run_stim(input integer max_wait);
+        begin
+            sp = 0; expect_cnt = 0; sent_cnt = 0; nwait = 0;
+            while (!stim_done) begin
+                if (sp >= STIM_MAX || stim[sp] === 12'hxxx || stim[sp] == 12'hF00) begin
+                    stim_done = 1'b1;
+                    stim_ok   = 1'b1;
+                end else if (stim[sp][11:8] == 4'h0) begin
+                    send_byte(stim[sp][7:0]);
+                    sent_cnt = sent_cnt + 1;
+                    sp = sp + 1;
+                end else if (stim[sp][11:8] == 4'h1) begin
+                    expect_cnt = expect_cnt + stim[sp][7:0];
+                    wait_cyc = 0;
+                    while (uout_cnt < expect_cnt && wait_cyc < max_wait) begin
+                        @(posedge clk);
+                        wait_cyc = wait_cyc + 1;
+                    end
+                    nwait = nwait + 1;
+                    if (uout_cnt < expect_cnt) begin
+                        $display("tb_soc: STIM TIMEOUT at entry %0d (wait #%0d): %0d of %0d bytes after %0d cycles",
+                                 sp, nwait, uout_cnt, expect_cnt, max_wait);
+                        stim_done = 1'b1;
+                    end
+                    sp = sp + 1;
+                end else begin
+                    $display("tb_soc: bad stimulus entry %03h at %0d", stim[sp], sp);
+                    stim_done = 1'b1;
+                end
+            end
+        end
+    endtask
 
     //--------------------------------------------------------------------------
     // Stimulus and verdict
@@ -364,6 +436,15 @@ module tb_soc;
         use_firmware = $test$plusargs("firmware");
         if (!$value$plusargs("cycles=%d", run_cycles))
             run_cycles = 2000000;
+        if (!$value$plusargs("baud=%d", baud_div))
+            baud_div = BAUD_DIV;
+        if (use_firmware && $value$plusargs("uart_in=%s", stim_file)) begin
+            use_stim = 1'b1;
+            for (sp = 0; sp < STIM_MAX; sp = sp + 1) stim[sp] = 12'hxxx;
+            $readmemh(stim_file, stim);
+            if ($value$plusargs("uart_out=%s", uout_file))
+                uout_fd = $fopen(uout_file, "w");
+        end
 
         #1;
         if (!use_firmware)
@@ -371,6 +452,17 @@ module tb_soc;
 
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
+
+        if (use_stim) begin
+            $display("tb_soc: HIL replay, %0d clocks per bit, wait limit %0d cycles", baud_div, run_cycles);
+            run_stim(run_cycles);
+            repeat (2 * 10 * baud_div) @(posedge clk);            // let a trailing reply finish
+            if (uout_fd != 0) $fclose(uout_fd);
+            $display("tb_soc: HIL replay %s: sent %0d bytes, received %0d bytes, %0d waits, %0d cycles",
+                     stim_ok ? "done" : "ABORTED", sent_cnt, uout_cnt, nwait, cycle);
+            $display("tb_soc: done, gpio_out = 0x%03h", gpio_out);
+            $finish;
+        end
 
         if (use_firmware) begin
             $display("tb_soc: running firmware.hex for %0d cycles", run_cycles);

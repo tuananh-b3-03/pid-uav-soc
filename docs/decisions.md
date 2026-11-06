@@ -399,3 +399,50 @@ kín 3 trục tự so với `bench_vectors.h`) thuộc Tuần 8.
 - **Phân tích**: pha chờ 43 chu kỳ = 36 chu kỳ engine + ~7 chu kỳ poll/độ trễ bus. Ba pha cộng lại 75, lớn hơn HW3 là 6
   chu kỳ vì đo tách thêm hai lần đọc bộ đếm. CPU có thể làm việc khác trong 36 chu kỳ tính, nhưng ở 1 kHz điều đó
   chưa cần (REQ-05 đã có biên 7 lần).
+
+## D22. Hạ tầng HIL: giao thức, firmware, host và kiểm trên RTL (Tuần 9)
+
+- **Phân vai**: plant (`model/plant.py`, Iris tham chiếu, RK4) chạy ở PC trong `hil/hil_host.py`; SoC chạy firmware
+  `sw/hil_fw.c` và tính PID trên engine. Mỗi bước 1 ms host gửi setpoint + gyro 3 trục (Q16.16), SoC trả u.
+  Chạy **lock-step**, không thời gian thực: tiêu chí REQ-07 là trùng bit, không phải độ trễ (độ trễ đã đo ở D21).
+  Ở 115200 baud một bước tốn ≈ 55 byte ≈ 4.8 ms, nên vòng thời gian thực 1 kHz qua UART là không khả thi; điều này
+  không ảnh hưởng kết luận vì plant được giữ (ZOH) đúng Ts bất kể thời gian thật.
+- **Khung UART**: `0xA5 | TYPE | LEN | payload | CRC-8` (poly 0x07, init 0, trên TYPE, LEN, payload), little-endian.
+  PING → ID, phiên bản, BAUDDIV; CFG (100 byte: MODE = bit AW_EN/D_SRC của CTRL + 3 × 8 word cấu hình, rồi SOFT_RST);
+  STEP (SEQ, R[3], Y[3]) → SEQ, U[3], STATUS, CYC (chu kỳ CPU ghi SP → đọc xong OUT), CYCLE_LAST; RESET; READY lúc khởi
+  động; ERR (CRC, LEN, TYPE, OVERRUN, NOPID). SEQ và CRC để phát hiện mất/lệch khung; UART không có FIFO nên host chỉ
+  gửi khung kế tiếp sau khi nhận đủ khung trả lời.
+- **Kịch bản** (`hil/scenarios/*.json`, bảng hằng từng đoạn cho r và nhiễu tải):
+  E1 step 3 trục + nhiễu tải, có nhiễu gyro (kịch bản Tuần 1, 800 bước); E2a/E2b bão hòa kéo dài với AW_EN = 1 / 0
+  (kịch bản `w3_antiwindup.py`, 2500 bước); E3a/E3b setpoint nhảy bậc với D_SRC = 1 / 0 (300 bước).
+  MODE ghi qua CFG nên cùng một firmware chạy cả hai biến thể của E2 và E3 (REQ-06 kiểm qua thanh ghi).
+- **Ba backend**: `golden` (Golden v1.0 làm thiết bị); `fpga` (pyserial; Golden chạy song song với cùng đầu vào,
+  sai khác U hoặc SAT/AWF/OVF bị đếm ngay ở bước xảy ra); `sim` (board chưa có): chạy vòng kín với Golden, ghi mọi
+  byte host → SoC thành `tb/hil_stim_<id>.hex`, `tb_soc` phát lại vào `uart_rxd` (lock-step theo số byte trả lời,
+  `+uart_in/+uart_out/+baud`), firmware HIL build với 8 chu kỳ/bit, rồi so từng khung trả lời của RTL với Golden.
+  Plant tất định (seed cố định), nên RTL trả đúng mọi khung ⇔ vòng kín chạy trên RTL trùng vòng kín Golden
+  (trước khung sai đầu tiên hai vòng giống hệt nhau). Đây là bằng chứng REQ-07 trên RTL; Tuần 10 lặp lại trên board.
+- **Kiểm trước khi chạy ModelSim** (không có mô phỏng RISC-V trong môi trường soạn): `hil_fw.c` biên dịch cho host với
+  UART và PID Engine giả lập (engine = C reference `sw/pid_sw.c`), cho nhận đúng các byte host sinh ra: 5 kịch bản,
+  6 400 bước, mọi khung trả lời trùng Golden; khung CRC sai, TYPE lạ, LEN sai đều trả ERR đúng mã và firmware vẫn
+  trả lời PING sau đó. Bộ so khung của host phát hiện sai lệch 1 LSB ở một bước (thử bằng khung cố tình làm sai).
+- **Kết quả Golden** (`results/w9_hil_golden.csv`, `results/plots/w9_hil.png`): E1 roll 35 ms / 4.5 % / 49 ms, pitch
+  33 / 4.4 / 48, yaw 52 / 5.4 / 206 → đạt chỉ tiêu mục 4 spec; E2: thoát bão hòa 193 ms, vọt lố 0 % (AW bật) so với
+  202 ms, 17.3 % (tắt), trùng `w3_antiwindup.csv`; E3 roll: u tại bước setpoint 260.5 (D_SRC = 1) so với 500 bão hòa
+  (D_SRC = 0).
+
+**Kết quả trên RTL** (`--backend sim`, ModelSim 2020.1, `results/w9_hil_sim.csv`, `hil/logs/*_sim.csv`):
+
+| Kịch bản | Bước | Mismatch | Lỗi | Chu kỳ mô phỏng | Thời gian vsim |
+| --- | --- | --- | --- | --- | --- |
+| E1 | 800 | 0 | 0 | 3 692 124 | 127 s |
+| E2a / E2b | 2500 / 2500 | 0 / 0 | 0 / 0 | 11 513 824 mỗi kịch bản | 383 / 375 s |
+| E3a / E3b | 300 / 300 | 0 / 0 | 0 / 0 | 1 391 624 mỗi kịch bản | 47 / 47 s |
+
+- **REQ-07 trên RTL đạt**: 6 400 bước vòng kín, mọi U[3] và cờ SAT/AWF/OVF trùng Golden, STATUS không có
+  START_ERR/WERR, CYCLE_LAST = 36 ở mọi bước, không khung lỗi hay mất khung. Các metric E1–E3 trên RTL trùng Golden
+  (hệ quả trực tiếp của 0 mismatch), nên **REQ-06 cũng đạt qua HIL**: E2 vọt lố 0 % so với 17.3 %, E3 Δu 260.5 so với 500.
+- **CYC = 91 chu kỳ/bước**, cố định, lớn hơn 69 của D21 vì vùng đo trong `do_step` còn gồm việc ghép byte của khung
+  thành word (compiler được phép xếp các lệnh không-volatile này sau lần đọc bộ đếm đầu) và đọc biến `mode`.
+  Số 69 chu kỳ của D21 vẫn là số đo end-to-end chuẩn cho REQ-05; 91 chu kỳ vẫn chỉ 0.18 % CPU ở 1 kHz.
+- Một bước HIL trong mô phỏng ≈ 4 600 chu kỳ, gần như toàn bộ là truyền UART (55 byte × 10 bit × 8 chu kỳ).
