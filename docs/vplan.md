@@ -14,7 +14,7 @@
 | F4 | `pid_core` 1 kênh: thứ tự a–d, FIRST, D_SRC 0/1, AW_EN 0/1, preset I | 12 571 vector `tb/vectors/` | OUT, I_STATE, D_STATE, P_DBG, FLAGS: 0 mismatch; 12 thanh ghi làm việc khớp `vec_trace.csv` ở bước commit | Golden (vector) | 6 |
 | F5 | `pid_core` 3 kênh, CH_EN, lịch chu kỳ | Section `cl_roll/pitch/yaw` chạy đồng thời 3 kênh; CH_EN = mọi giá trị 0…7 | 0 mismatch; `CYCLE_LAST` = 12 × số kênh bật (36 cho 3 kênh); 12 thanh ghi làm việc (`TRACE_KEYS`) trùng `vec_trace.csv` tại chu kỳ commit (s11) của **từng kênh**; FSM đi đủ s = 0…11 liên tục, 12 chu kỳ busy mỗi kênh (D19) | `pid_arch.py` | 6 |
 | F6 | `pid_mmio`: register map, reset, quyền RO/RW/W1/W1C, wstrb, ghi khi BUSY, CFG_ERR, SOFT_RST, DONE/BUSY, ID | Kịch bản = các test MMIO trong `test_pid_arch.py` | Từng test pass; đọc mọi thanh ghi sau reset = bảng `docs/regmap.md` | `regmap.py`, `pid_arch.py` | 6 |
-| F7 | Tích hợp SoC: firmware ghi/đọc qua bus thật | `sw/pid_test.c` trên `tb_soc` với `PID_MMIO_PRESENT`: chạy 64 bước vòng kín 3 trục, tự so với `bench_vectors.h` | `selfcheck_err` = 0; không treo pipeline; đo chu kỳ end-to-end | Golden (qua header) | 8 |
+| F7 | Tích hợp SoC: firmware ghi/đọc qua bus thật | `sw/pid_test.c` trên `tb_soc` với `PID_MMIO_PRESENT`: chạy 64 bước vòng kín 3 trục, tự so với `bench_vectors.h` | `selfcheck_err` = 0; không treo pipeline; đo chu kỳ end-to-end | Golden (qua header) |8 (ĐẠT: 64×3 khớp bit, STATUS sạch, 69 chu kỳ/vòng, D21) |
 | F8 | Tổng hợp: tài nguyên và timing | Quartus build toàn SoC | REQ-03: ≤ 3 khối DSP; REQ-04: fmax ≥ 50 MHz mọi timing model; không latch, không cảnh báo multiple driver | Fitter / TimeQuest | 7–8 |
 | F9 | HIL vòng kín | `hil_host.py --backend fpga` so `--backend golden` | REQ-07: 0 mismatch | Golden | 10 |
 

@@ -368,3 +368,34 @@ fmax cao hơn bản không có engine là do biến thiên của Fitter (đườ
 Lỗi gặp khi tích hợp: firmware đầu tiên tính địa chỉ kênh 0 là `0 × 0x40` (trùng khối chung) thay vì `0x40 × (k + 1)`; engine
 tính ra u = 0 vì kênh 0 chưa được cấu hình. Sửa bằng macro `PID_CH_ADDR` của `sw/pid_regs.h`. F7 đầy đủ (64 bước vòng
 kín 3 trục tự so với `bench_vectors.h`) thuộc Tuần 8.
+
+## D21. Kiểm thử tích hợp SoC và đo end-to-end (Tuần 8)
+
+- **Driver `sw/pid_hw.h`** (inline, không nhân/chia): cấu hình kênh (8 thanh ghi), SOFT_RST, một vòng 3 kênh hoặc 1 kênh,
+  chờ DONE có giới hạn 1000 lần poll (quá hạn trả 0 → firmware báo lỗi, không treo). Chế độ cố định `AW_EN = D_SRC = 0b111`
+  như Golden v1.0. Driver này dùng lại cho HIL ở Tuần 9–10.
+- **Firmware F7 `sw/pid_test.c`**: 64 bước vòng kín × 3 trục, cùng `bench_vectors.h` với baseline phần mềm Tuần 3. Mỗi bước
+  tự so `u` với `bv_u`, kiểm STATUS (START_ERR/WERR/timeout) và `CYCLE_LAST` (36 cho 3 kênh, 12 cho 1 kênh). Đo bằng bộ đếm
+  chu kỳ như Tuần 3, trừ chi phí một cặp đọc bộ đếm (1 chu kỳ). Vùng đo chỉ có lệnh truy cập bus: con trỏ duyệt vector thay
+  cho `k*12`, tránh `__mulsi3` do rv32i không có M. Kết quả in qua UART, `model/parse_hw_log.py` phân tích `tb/transcript`.
+- **Chạy**: `make w8` hoặc `cd sw; make -B SRCS_C=pid_test.c`, chép hex vào `tb/` (không đụng `fpga/`),
+  `vsim ... set PID 1; set FW 1; set CYC 2000000`. Sau đó khôi phục firmware bring-up.
+- **Sửa Makefile**: rule tạo `build/` dùng `os.makedirs(exist_ok=True)` thay `mkdir -p` (lỗi trên Windows khi chạy `make -B`).
+
+**Kết quả (ModelSim, 64 bước, `results/w8_hw_loop.csv`, `w8_speedup.csv`):**
+
+| Phép đo | min / mean / max (chu kỳ) | Lỗi |
+| --- | --- | --- |
+| HW3: 1 vòng 3 kênh (ghi 6 + START, chờ DONE, đọc 3 OUT) | 69 / 69 / 69 | 0 |
+| HW1: 1 kênh | 26 / 26 / 26 | 0 |
+| Tách pha HW3: ghi / chờ / đọc | 18 / 43 / 14 | 0 |
+
+- **F7 đạt**: 64 × 3 đầu ra khớp bit với Golden qua bus thật (kiểm lại REQ-02 ở mức SoC), `status_err` = 0,
+  `CYCLE_LAST` = 36 / 12, không treo pipeline.
+- **Thời gian xác định**: min = mean = max ở mọi phép đo (jitter 0), trong khi phần mềm có max gấp 2–3 lần min.
+- **REQ-05 đạt**: 69 chu kỳ / 50 000 = **0.138 %** CPU ở 1 kHz (≤ 1 %); ước lượng 60–80 chu kỳ ở `microarch.md` đúng.
+- **Tăng tốc so với phần mềm (3 kênh, mean)**: ×105.4 (float), ×70.7 (int64), ×48.1 (shift-add); so ca xấu nhất ×83–×147.
+  Tải CPU giảm từ 11.4–20.3 % xuống 0.138 %.
+- **Phân tích**: pha chờ 43 chu kỳ = 36 chu kỳ engine + ~7 chu kỳ poll/độ trễ bus. Ba pha cộng lại 75, lớn hơn HW3 là 6
+  chu kỳ vì đo tách thêm hai lần đọc bộ đếm. CPU có thể làm việc khác trong 36 chu kỳ tính, nhưng ở 1 kHz điều đó
+  chưa cần (REQ-05 đã có biên 7 lần).

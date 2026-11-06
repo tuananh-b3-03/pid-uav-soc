@@ -36,7 +36,7 @@ all: $(TARGET).hex $(TARGET).dis
 	$(SIZE) $(TARGET).elf
 
 $(BUILD):
-	mkdir -p $(BUILD)
+	$(PY) -c "import os; os.makedirs('$(BUILD)', exist_ok=True)"
 
 $(TARGET).elf: $(SRCS_S) $(SRCS_C) $(LDS) soc.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) $(SRCS_S) $(SRCS_C) $(LIBS) -o $@
