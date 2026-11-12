@@ -1,0 +1,22 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{E4: đáp ứng bậc trên plant nặng trước và sau khi đổi gain qua \texttt{CFG\_LIVE} (không reset)}
+\label{tab:w11-e4}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrlrrr}
+\toprule
+Trục & Bước tại (ms) & Cấu hình & Rise (ms) & Vọt lố (\%) & Settle (ms) \\
+\midrule
+roll & 50 & gain danh định & 69.0 & 8.9 & inf \\
+pitch & 50 & gain danh định & 67.0 & 8.7 & inf \\
+yaw & 50 & gain danh định & 116.0 & 10.3 & inf \\
+roll & 450 & gain tune lại (sau CFG\_LIVE 0.40 s) & 43.0 & 7.4 & 131.0 \\
+pitch & 450 & gain tune lại (sau CFG\_LIVE 0.40 s) & 53.0 & 4.6 & 77.0 \\
+yaw & 450 & gain tune lại (sau CFG\_LIVE 0.40 s) & 96.0 & 2.0 & 144.0 \\
+yaw & 850 & yaw sau khi đổi D\_SRC = 0 lúc 0.80 s & 91.0 & 1.4 & 127.0 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

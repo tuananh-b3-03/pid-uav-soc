@@ -18,12 +18,13 @@ TAB = REP / "tables"
 FIG = REP / "figures"
 
 
+_ESC = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "_": r"\_", "#": r"\#", "$": r"\$",
+        "{": r"\{", "}": r"\}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}", ">": r"$>$", "<": r"$<$"}
+
+
 def esc(s):
-    s = str(s)
-    for a, b in [("\\", r"\textbackslash{}"), ("&", r"\&"), ("%", r"\%"), ("_", r"\_"),
-                 ("#", r"\#"), ("$", r"\$"), (">", r"$>$"), ("<", r"$<$")]:
-        s = s.replace(a, b)
-    return s
+    """Thoát ký tự đặc biệt LaTeX trong một lượt (không thoát lặp phần đã thay)."""
+    return "".join(_ESC.get(ch, ch) for ch in str(s))
 
 
 def read(name):
@@ -98,6 +99,139 @@ def main():
           [[r["desc"], r["n_mul32"], r["n_alu"], r["n_cmp"], r["lat_mul"], r["cycles_1ch"], r["cycles_3ch"],
             "đạt" if r["req01_ok"] == "1" else "không", "đạt" if r["req03_ok"] == "1" else "không"] for r in rows],
           "lrrrrrrll")
+
+    # ---------------------------------------------------------------- Tuần 5–11
+    rows = read("w5_unit_tests.csv")
+    extra = {"tb_q_mul": lambda r: f"{r['bubbles']} chu kỳ trống xen kẽ, lỗi độ trễ {r['latency_err']}",
+             "tb_sat_add": lambda r: f"{r['ovf_cases']} ca tràn",
+             "tb_clamp_cmp": lambda r: f"{r['lt_cases']} ca dưới, {r['gt_cases']} ca trên"}
+    table("w5_unit", "Kiểm thử đơn vị các khối số học (ModelSim, vector từ Golden Model)", "tab:w5-unit",
+          ["Testbench", "Vector", "Sai khác", "Ghi chú", "Kết quả"],
+          [[r["testbench"], r["vectors"], r["mismatches"], extra.get(r["testbench"], lambda r: "")(r), r["status"]]
+           for r in rows], "lrrll")
+
+    rows = {r["testbench"]: r for r in read("w6_pid_tests.csv")}
+    c, m = rows["tb_pid_core"], rows["tb_pid_mmio"]
+    table("w6_pid", "Kiểm thử RTL PID Engine (F4--F6)", "tab:w6-pid",
+          ["Testbench", "Phạm vi", "Số lượng", "Sai khác", "Kết quả"],
+          [["tb_pid_core", "F4: vector một kênh", f"{c['f4_steps']} bước", f"out {c['out_err']}, cờ {c['flag_err']}, "
+            f"thanh ghi làm việc {c['work_err']}", c["status"]],
+           ["tb_pid_core", "F5: 3 kênh, CH_EN 1..7", f"{c['f5_steps']} bước, {c['commits']} commit",
+            f"FSM {c['fsm_err']}, chu kỳ {c['cyc_err']} ({c['cyc_min']}--{c['cyc_max']}), thứ tự {c['order_err']}", c["status"]],
+           ["tb_pid_mmio", "F6: register map, quyền, BUSY", f"{m['cases']} ca, {m['checks']} kiểm", f"{m['failed']} ca lỗi",
+            m["status"]]], "lllll")
+
+    rows = read("w6_mutations.csv")
+    table("w6_mut", "Hồi quy đột biến RTL: mỗi đột biến sửa đúng một chỗ, phải bị ít nhất một testbench bắt",
+          "tab:w6-mut", ["ID", "File", "Đột biến", "tb\\_pid\\_core", "tb\\_pid\\_mmio", "Kết quả"],
+          [[r["id"], r["file"], r["mutation"], r["tb_pid_core"], r["tb_pid_mmio"], r["verdict"]] for r in rows],
+          "llp{7.2cm}lll")
+
+    rows = {r["metric"]: r for r in read("w7_synth_compare.csv")}
+    q = read("synth_q_mul_synth.csv")[0]
+    names = [("alms", "ALM"), ("registers", "Register"), ("dsp_blocks", "Khối DSP"), ("mem_bits", "Bit bộ nhớ"),
+             ("fmax_slow85_mhz", "fmax Slow 85 °C (MHz)"), ("fmax_slow0_mhz", "fmax Slow 0 °C (MHz)"),
+             ("worst_setup_slack_ns", "Setup slack (ns)"), ("worst_hold_slack_ns", "Hold slack (ns)")]
+    qk = {"alms": "alms", "registers": "registers", "dsp_blocks": "dsp_blocks", "mem_bits": "mem_bits",
+          "fmax_slow85_mhz": "fmax_slow85_mhz", "fmax_slow0_mhz": "fmax_slow0_mhz",
+          "worst_setup_slack_ns": "worst_setup_slack_ns", "worst_hold_slack_ns": "worst_hold_slack_ns"}
+    table("w7_synth", "Tổng hợp Quartus Prime Lite 25.1, Cyclone V 5CSXFC6D6F31C6: SoC trước và sau khi gắn PID Engine",
+          "tab:w7-synth", ["Chỉ số", "SoC không engine", "SoC có engine", "Chênh lệch", r"\texttt{q\_mul} riêng"],
+          [[lbl, rows[k]["baseline"], rows[k]["with_pid"],
+            rows[k]["delta"][:-3] if rows[k]["delta"].endswith(".00") else rows[k]["delta"], q.get(qk[k], "")]
+           for k, lbl in names],
+          "lrrrr")
+
+    rows = read("w8_hw_loop.csv")
+    table("w8_hw", "Chu kỳ CPU end-to-end một vòng PID Engine (firmware \\texttt{pid\\_test.c}, 64 bước, 50~MHz)",
+          "tab:w8-hw", ["Phép đo", "Phạm vi", "min", "mean", "max", r"max (\si{\micro\second})", r"Tải CPU 1~kHz (\%)", "Lỗi"],
+          [[r["bench"], r["scope"], r["cycles_min"], r["cycles_mean"], r["cycles_max"], r["time_max_us"],
+            r["cpu_load_pct_at_1kHz"] or "--", r["selfcheck_err"]] for r in rows], "llrrrrrr")
+
+    rows = read("w8_speedup.csv")
+    table("w8_speedup", "Tăng tốc của PID Engine so với PID phần mềm trên cùng lõi RV32I", "tab:w8-speedup",
+          ["Phạm vi", "Biến thể phần mềm", "SW mean", "SW max", "HW", "Tăng tốc mean", "Tăng tốc ca xấu",
+           r"Tải SW (\%)", r"Tải HW (\%)"],
+          [[r["scope"], r["sw_variant"], r["sw_cycles_mean"], r["sw_cycles_max"], r["hw_cycles_mean"],
+            "×" + r["speedup_mean"], "×" + r["speedup_worst"], fnum(r["sw_load_pct_at_1kHz"]), r["hw_load_pct_at_1kHz"]]
+           for r in rows], "llrrrrrrr")
+
+    import json
+    rows = read("w9_hil_sim.csv")
+    desc = {"E1": "Step 3 trục + nhiễu tải, nhiễu gyro", "E2a": "Bão hòa kéo dài, AW_EN = 1",
+            "E2b": "Bão hòa kéo dài, AW_EN = 0", "E3a": "Setpoint nhảy bậc, D_SRC = 1",
+            "E3b": "Setpoint nhảy bậc, D_SRC = 0"}
+
+    def hil_note(r):
+        m = json.loads(r["metrics"])
+        if r["scenario"] == "E1":
+            return "; ".join(f"{a} {m[a].split(' -> ')[0]}" for a in ("roll", "pitch", "yaw"))
+        if r["scenario"].startswith("E2"):
+            return f"thoát bão hòa {m['t_exit_ms']:.0f} ms, vọt lố {m['overshoot_pct']} %"
+        if r["scenario"].startswith("E3"):
+            return f"roll: u tại bước setpoint {m['roll']['u_step']}, SAT {m['roll']['sat_step']}"
+        return ""
+
+    lines = [r"% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay", r"\begin{table}[ht]", r"\centering",
+             r"\small", r"\caption{HIL vòng kín trên RTL SoC (ModelSim, phát lại lock-step, so từng khung với Golden)}",
+             r"\label{tab:w9-hil}", r"\begin{adjustbox}{max width=\linewidth}", r"\begin{tabular}{llrrrp{7cm}}",
+             r"\toprule", r"Kịch bản & Nội dung & Bước & Mismatch & CYC & Kết quả điều khiển \\", r"\midrule"]
+    for r in rows:
+        lines.append(" & ".join(esc(c) for c in [r["scenario"], desc.get(r["scenario"], ""), r["steps"], r["mismatch"],
+                                                 r["cyc_mean"], hil_note(r)]) + r" \\")
+    lines += [r"\bottomrule", r"\end{tabular}", r"\end{adjustbox}", r"\end{table}", ""]
+    (TAB / "w9_hil.tex").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    print(f"tables/w9_hil.tex  ({len(rows)} dòng)")
+
+    if (RES / "w10_hil_board.csv").exists():
+        rows = read("w10_hil_board.csv")
+        desc.update({"E4": "Đổi gain giữa chuyến bay (CFG_LIVE)", "E5": "Bay dài 30 s, nhiễu ngẫu nhiên"})
+        out = [[r["scenario"], desc.get(r["scenario"], ""), r["steps"], r["mismatch"], r["errors"], r["cyc_mean"],
+                f'{float(r["wall_s"]):.1f}'] for r in rows]
+        out.append(["Tổng", "", str(sum(int(r["steps"]) for r in rows)), str(sum(int(r["mismatch"]) for r in rows)),
+                    str(sum(int(r["errors"]) for r in rows)), "", f'{sum(float(r["wall_s"]) for r in rows):.1f}'])
+        table("w10_hil_board", "HIL trên board DE10-Standard (115\\,200 baud, lock-step, so từng khung với Golden)",
+              "tab:w10-hil-board", ["Kịch bản", "Nội dung", "Bước", "Mismatch", "Lỗi", "CYC/bước", "Thời gian (s)"],
+              out, "llrrrrr")
+
+    rows = read("w11_sweep_hil_golden.csv")
+    out = []
+    for a in ("roll", "pitch", "yaw"):
+        rs = [r for r in rows if r["axis"] == a]
+
+        def dmax(k):
+            v = [abs(float(r[f"{k}_fixed"]) - float(r[f"{k}_float"])) for r in rs
+                 if "inf" not in (r[f"{k}_fixed"], r[f"{k}_float"])]
+            return f"{max(v):.1f}"
+        out.append([a, str(len(rs)), str(sum(r["gains"] != "nominal" for r in rs)),
+                    str(sum(r["pass_fixed"] == "PASS" for r in rs)), str(sum(r["pass_fixed"] == r["pass_float"] for r in rs)),
+                    dmax("rise_ms"), dmax("overshoot_pct"), dmax("settle_ms"),
+                    str(sum(int(r["ovf_steps"]) for r in rs)), f"{max(float(r['peak_u']) for r in rs):.0f}"])
+    table("w11_sweep", "HIL fixed-point trên 81 plant ($J$, $\\tau_m$, $k_u$ × 0.5 / 1 / 1.5), gain nạp qua thanh ghi",
+          "tab:w11-sweep",
+          ["Trục", "Plant", "Gain tune lại", "Đạt chỉ tiêu", "Trùng kết luận float", r"$\max|\Delta|$ rise (ms)",
+           r"$\max|\Delta|$ vọt lố (\%)", r"$\max|\Delta|$ settle (ms)", "Bước OVF", r"$\max|u|$"],
+          out, "lrrrrrrrrr")
+
+    rows = {r["scenario"]: r for r in read("w11_hil_golden.csv")}
+    if "E4" in rows:
+        m = json.loads(rows["E4"]["metrics"])
+        rr = []
+        for k, v in m.items():
+            if k.startswith("Δu"):
+                continue
+            ax, rest = k.split(" @", 1)
+            t0, lbl = rest.split(" ms (", 1)
+            rr.append([ax, t0, lbl[:-1] if lbl.endswith(")") else lbl, str(v["rise_ms"]), str(v["overshoot_pct"]), str(v["settle_ms"])])
+        table("w11_e4", "E4: đáp ứng bậc trên plant nặng trước và sau khi đổi gain qua \\texttt{CFG\\_LIVE} (không reset)",
+              "tab:w11-e4", ["Trục", "Bước tại (ms)", "Cấu hình", "Rise (ms)", r"Vọt lố (\%)", "Settle (ms)"], rr,
+              "lrlrrr")
+    if "E5" in rows:
+        m = json.loads(rows["E5"]["metrics"])
+        table("w11_e5", "E5: bay 30~s với setpoint và nhiễu tải ngẫu nhiên (30\\,000 bước)", "tab:w11-e5",
+              ["Trục", "RMS sai lệch (deg/s)", r"$\max|u|$", r"Bão hòa (\% thời gian)", "Bước AWF", "Bước OVF"],
+              [[a, str(m[a]["rms_err_dps"]), str(m[a]["max_abs_u"]), str(m[a]["sat_pct"]), str(m[a]["awf_steps"]),
+                str(m[a]["ovf_steps"])] for a in ("roll", "pitch", "yaw")], "lrrrrr")
 
     srcs = [ROOT / "docs" / "figures" / "soc_block.pdf"] + sorted((RES / "plots").glob("*.png"))
     for s in srcs:

@@ -1,0 +1,17 @@
+item,mo_ta,ky_vong,do,ket_qua,source
+id_lo,ID[15:0],17424,17424,TRÙNG,board-uart
+id_hi,ID[31:16],20553,20553,TRÙNG,board-uart
+cyc3,CYCLE_LAST 3 kênh,36,36,TRÙNG,board-uart
+cyc1,CYCLE_LAST 1 kênh,12,12,TRÙNG,board-uart
+hw3_min,HW3 nhỏ nhất (chu kỳ),69,69,TRÙNG,board-uart
+hw3_max,HW3 lớn nhất (chu kỳ),69,69,TRÙNG,board-uart
+hw1_min,HW1 nhỏ nhất (chu kỳ),26,26,TRÙNG,board-uart
+hw1_max,HW1 lớn nhất (chu kỳ),26,26,TRÙNG,board-uart
+err3,số u sai của HW3,0,0,TRÙNG,board-uart
+err1,số u sai của HW1,0,0,TRÙNG,board-uart
+status_err,lỗi STATUS,0,0,TRÙNG,board-uart
+cyc_bad,CYCLE_LAST sai,0,0,TRÙNG,board-uart
+ovh,overhead một cặp đọc bộ đếm (tham khảo),,1,tham khảo,board-uart
+n,số bước mỗi bài,64,64,TRÙNG,board-uart
+total,tổng lỗi,0,0,TRÙNG,board-uart
+magic,mẫu đối chiếu LEDR,42330,42330,TRÙNG,board-uart

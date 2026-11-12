@@ -1,7 +1,9 @@
 """parse_hw_log.py — transcript ModelSim của firmware F7 (sw/pid_test.c) → bảng/hình Tuần 8.
 
     python model/parse_hw_log.py tb/transcript                 # mặc định source = modelsim
-    python model/parse_hw_log.py uart_log.txt --source board   # log UART từ board (Tuần 9–10)
+    python model/parse_hw_log.py uart_log.txt --source board   # log UART từ board (Tuần 10)
+        → mặc định với --source board: tiền tố w10_board, baseline results/w10_board_sw_baseline.csv nếu có
+    tùy chọn: --prefix TÊN (thay "w8"), --baseline CSV (thay results/w3_sw_baseline.csv)
 
 Đọc các dòng "HW3,min,mean,max,n,err" ... "PIDTEST PASS|FAIL" do pid_test.c in ra (tiền tố "# " của
 ModelSim và CR được bỏ), ghép với SW baseline Tuần 3 (results/w3_sw_baseline.csv), ghi:
@@ -64,9 +66,20 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("log", nargs="?", default=str(ROOT / "tb" / "transcript"))
     ap.add_argument("--source", default="modelsim")
+    ap.add_argument("--prefix", help="tiền tố file kết quả (mặc định w8; w10_board khi --source board)")
+    ap.add_argument("--baseline", help="CSV SW baseline (mặc định results/w3_sw_baseline.csv; với --source board "
+                                       "dùng results/w10_board_sw_baseline.csv nếu đã đo trên board)")
     ap.add_argument("--no-plot", action="store_true")
     a = ap.parse_args()
 
+    board = a.source == "board"
+    pre = a.prefix or ("w10_board" if board else "w8")
+    if a.baseline:
+        base_p = Path(a.baseline)
+    elif board and (RES / "w10_board_sw_baseline.csv").exists():
+        base_p = RES / "w10_board_sw_baseline.csv"
+    else:
+        base_p = RES / "w3_sw_baseline.csv"
     rows, kv, verdict = parse_log(Path(a.log))
     missing = [n for n in NAMES if n not in rows]
     if missing or verdict is None:
@@ -86,13 +99,13 @@ def main() -> int:
                             cpu_load_pct_at_1kHz=round(load_pct(r["max"]), 4) if n in ("HW3", "HW1") else "",
                             source=a.source))
     RES.mkdir(exist_ok=True)
-    with open(RES / "w8_hw_loop.csv", "w", newline="", encoding="utf-8") as f:
+    with open(RES / f"{pre}_hw_loop.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(hw_rows[0]))
         w.writeheader()
         w.writerows(hw_rows)
 
     # ---------------------------------------------------------------- w8_speedup.csv
-    sw_path = RES / "w3_sw_baseline.csv"
+    sw_path = base_p
     sw = {}
     if sw_path.exists():
         with open(sw_path, newline="", encoding="utf-8") as f:
@@ -113,7 +126,7 @@ def main() -> int:
                                 sw_load_pct_at_1kHz=round(load_pct(smax), 3),
                                 hw_load_pct_at_1kHz=round(load_pct(h["max"]), 4)))
     if sp_rows:
-        with open(RES / "w8_speedup.csv", "w", newline="", encoding="utf-8") as f:
+        with open(RES / f"{pre}_speedup.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(sp_rows[0]))
             w.writeheader()
             w.writerows(sp_rows)
@@ -132,7 +145,7 @@ def main() -> int:
                   f"×{r['speedup_mean']:<6} worst ×{r['speedup_worst']:<6} load {r['sw_load_pct_at_1kHz']}% -> "
                   f"{r['hw_load_pct_at_1kHz']}%")
     else:
-        print("(không thấy results/w3_sw_baseline.csv: bỏ qua bảng tăng tốc)")
+        print(f"(không thấy {sw_path}: bỏ qua bảng tăng tốc)")
 
     hw3 = rows["HW3"]
     req05 = load_pct(hw3["max"])
@@ -142,14 +155,14 @@ def main() -> int:
     print(f"\nF7 (64 bước × 3 kênh, bit-exact, STATUS sạch, CYCLE_LAST 36/12): {'ĐẠT' if f7_ok else 'KHÔNG ĐẠT'}")
     print(f"REQ-05 CPU load @ 1 kHz (HW3 max {hw3['max']} chu kỳ / {int(BUDGET)}): {req05:.3f} % "
           f"{'≤' if req05 <= REQ05_PCT else '>'} {REQ05_PCT} % → {'ĐẠT' if req05 <= REQ05_PCT else 'KHÔNG ĐẠT'}")
-    print("→ results/w8_hw_loop.csv" + (", results/w8_speedup.csv" if sp_rows else ""))
+    print(f"→ results/{pre}_hw_loop.csv" + (f", results/{pre}_speedup.csv (baseline {sw_path.name})" if sp_rows else ""))
 
     if not a.no_plot and sp_rows:
-        plot(rows, sp_rows, kv)
+        plot(rows, sp_rows, kv, pre)
     return 0 if f7_ok else 1
 
 
-def plot(rows: dict, sp_rows: list[dict], kv: dict) -> None:
+def plot(rows: dict, sp_rows: list[dict], kv: dict, pre: str = "w8") -> None:
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -211,7 +224,7 @@ def plot(rows: dict, sp_rows: list[dict], kv: dict) -> None:
             ax.spines[sp].set_visible(False)
         ax.tick_params(colors=muted, labelsize=8)
     fig.tight_layout()
-    out = RES / "plots" / "w8_speedup.png"
+    out = RES / "plots" / f"{pre}_speedup.png"
     out.parent.mkdir(exist_ok=True)
     fig.savefig(out, dpi=200)
     fig.savefig(out.with_suffix(".pdf"))

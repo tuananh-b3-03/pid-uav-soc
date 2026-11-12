@@ -75,7 +75,10 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `sw/pid_hw.h`, `sw/pid_test.c` | Driver inline cho PID Engine; firmware F7: 64 bước vòng kín 3 trục trên engine thật, tự kiểm với Golden, đo chu kỳ end-to-end (`make w8`) | Tuần 8 |
 | `model/parse_hw_log.py` | Log F7 → `results/w8_hw_loop.csv`, `w8_speedup.csv` (tăng tốc so với SW Tuần 3, CPU load REQ-05), `plots/w8_speedup.png` | Tuần 8 |
 | `sw/hil_fw.c`, `hil/hil_host.py`, `hil/scenarios/` | HIL: giao thức UART khung + CRC-8, kịch bản E1–E3, backend golden / sim (RTL, `make hil_sim`) / fpga; `tb_soc` có chế độ `+uart_in` (D22) | Xong trên RTL (Tuần 9: 6 400 bước, 0 mismatch); board ở Tuần 10 |
-| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/` | Khung xong; nội dung viết dần |
+| `fpga/board.py`, `hil/uart_tool.py`, `model/w10_board_compare.py`, `docs/board_runbook.md` | Board: build sẵn 3 ảnh (hil, f7, bench), nạp JTAG, kiểm UART, so board với mô phỏng (D23) | B1–B5 đạt trên board (D26): HIL 37 400 bước 0 mismatch, F7 và SW baseline trùng ModelSim |
+| `sw/ledtest.c`, `model/w10_ledtest.py` | Kiểm board không cần UART: ảnh `ledtest` hiển thị ID, chu kỳ, số lỗi trên LEDR; `make ledtest_sim` kiểm trên RTL (D25) | Đạt trên ModelSim và board (UART), D25–D26 |
+| `hil/sweep_hil.py`, `hil/scenarios/E4*`, `E5*`, `model/w11_figures.py` | Kiểm chứng mở rộng: CFG_LIVE (gain scheduling), bay 30 s, HIL trên 81 plant (`make w11`, `make w11_sim`) (D24) | Golden xong (Tuần 11); RTL E4 + 3 plant chờ chạy |
+| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/`; `\cho{}` (màu cam) đánh dấu mục chờ số liệu RTL/board | Ch.4–6 viết xong (Tuần 11); Ch.1–3, 7, tóm tắt ở Tuần 12 |
 
 ## Tuần 1 — việc của bạn
 

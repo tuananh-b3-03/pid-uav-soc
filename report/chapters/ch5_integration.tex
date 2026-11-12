@@ -1,8 +1,81 @@
 \chapter{Tích hợp SoC và firmware}
 \label{ch:integration}
-\section{Giao tiếp MMIO}
-TODO (Tuần 8).
+
+\section{Giao tiếp MMIO trong SoC}
+SoC gồm lõi RV32I pipeline 5 tầng, IMEM 16~KB và DMEM, UART, GPIO, bộ đếm chu kỳ 64 bit và cửa sổ PID tại
+\texttt{0x0002\_0000} (Hình~\ref{fig:soc-block}). Cửa sổ này có sẵn từ Tuần 1; PID Engine được gắn vào bằng macro
+\texttt{PID\_MMIO\_PRESENT} (Quartus: \texttt{VERILOG\_MACRO} trong file \texttt{.qsf}; ModelSim: \texttt{set PID 1}). Khi
+không có macro, một ngân hàng scratch $64\times32$ bit trả lời ở cùng địa chỉ, nên SoC vẫn build và mô phỏng được không
+có engine. Chương trình tự kiểm 12 test của \texttt{tb\_soc} chạy đạt ở cả hai bản build, 4\,378 chu kỳ (D20).
+
+Bus dữ liệu của lõi có \texttt{ready}; slave PID luôn trả \texttt{ready} = 1 và dữ liệu đọc có thanh ghi, nên một lệnh
+\texttt{lw}/\texttt{sw} tới engine có cùng thời gian như tới DMEM. Firmware thấy engine như một vùng nhớ có ngữ nghĩa
+đặc biệt ở CTRL (START, SOFT\_RST tự xóa) và STATUS (DONE, START\_ERR, WERR là W1C).
+
 \section{Driver và firmware}
-TODO.
+Driver \texttt{sw/pid\_hw.h} là các hàm inline trên header \texttt{sw/pid\_regs.h} sinh từ register map:
+\texttt{pid\_hw\_config} ghi 8 thanh ghi cấu hình của một kênh, \texttt{pid\_hw\_soft\_reset} xóa trạng thái,
+\texttt{pid\_hw\_step3} chạy một vòng ba kênh. Một vòng gồm sáu lệnh ghi SP/MEAS, một lệnh ghi CTRL có START, vòng chờ
+DONE có giới hạn, rồi ba lệnh đọc OUT:
+\begin{lstlisting}[language=C,basicstyle=\ttfamily\footnotesize,frame=single]
+PID_SP(0) = r[0];  PID_MEAS(0) = y[0];      /* ... channels 1, 2 */
+PID_CTRL  = PID_HW_MODE | PID_HW_EN(7u) | PID_CTRL_START;
+st = pid_hw_wait();                         /* poll STATUS.DONE, max 1000 polls */
+u[0] = PID_OUT(0);  u[1] = PID_OUT(1);  u[2] = PID_OUT(2);
+\end{lstlisting}
+Hàm chờ trả về STATUS lúc DONE, hoặc 0 nếu quá hạn, nên firmware không bao giờ treo vì engine. Không có phép nhân nào
+trong đường chạy này: lõi RV32I không có M-extension, và mọi phép nhân phần mềm đều là lời gọi \texttt{\_\_mulsi3}.
+
+Ba firmware dùng driver này: \texttt{sw/main.c} (bring-up: đọc ID và chạy một bước kênh 0), \texttt{sw/pid\_test.c}
+(kiểm thử tích hợp F7 và đo chu kỳ, Mục~\ref{sec:res-perf}) và \texttt{sw/hil\_fw.c} (firmware HIL, mục dưới).
+
+\section{Giao thức HIL}
+\label{sec:hil-proto}
+Trong vòng HIL, plant chạy trên máy tính (\texttt{hil/hil\_host.py}), còn PID chạy trên SoC. Mỗi bước 1~ms, host đọc gyro
+mô phỏng của ba trục, lượng tử về Q16.16, gửi một khung STEP và nhận lại ba giá trị $u$. Khung UART có dạng
+\texttt{0xA5 | TYPE | LEN | payload | CRC-8} (đa thức 0x07), little-endian:
+\begin{table}[ht]
+\centering\small
+\caption{Các loại khung của giao thức HIL}
+\label{tab:hil-frames}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llp{8cm}}
+\toprule
+Loại & Payload gửi & Trả lời \\
+\midrule
+PING (0x01) & -- & ID, phiên bản firmware, BAUDDIV \\
+CFG (0x02) & MODE + $3\times8$ word cấu hình & STATUS; ghi cấu hình rồi SOFT\_RST ba kênh \\
+STEP (0x03) & SEQ, $R[3]$, $Y[3]$ & SEQ, $U[3]$, STATUS, CYC (chu kỳ CPU), CYCLE\_LAST \\
+RESET (0x04) & -- & STATUS \\
+CFG\_LIVE (0x05) & như CFG & STATUS; đổi gain/MODE không reset trạng thái (Tuần 11) \\
+READY (0x80) & -- & SoC gửi khi khởi động \\
+ERR (0xFF) & -- & mã lỗi: CRC, LEN, TYPE, OVERRUN, NOPID \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Vòng HIL chạy lock-step, không thời gian thực: plant giữ $u$ (ZOH) đúng $T_s$ bất kể thời gian thật. Ở 115\,200 baud một
+bước tốn khoảng 55 byte, tức 4.8~ms, nên vòng thời gian thực 1~kHz qua UART là không khả thi; điều này không ảnh hưởng
+kết luận, vì tiêu chí REQ-07 là trùng bit còn độ trễ đã đo riêng (Mục~\ref{sec:res-perf}). UART của SoC không có FIFO,
+nên host chỉ gửi khung tiếp theo khi đã nhận đủ khung trả lời. SEQ và CRC phát hiện mất hoặc lệch khung.
+
+Host có ba backend: \texttt{golden} (Golden Model làm thiết bị), \texttt{fpga} (board qua cổng serial, Golden chạy song song
+với cùng đầu vào để so từng bước) và \texttt{sim} (RTL SoC trong ModelSim). Với \texttt{sim}, host chạy vòng kín với Golden
+và ghi mọi byte gửi xuống SoC; testbench phát lại các byte đó vào chân RX của SoC theo nhịp lock-step, rồi host so từng khung
+trả lời của RTL với khung Golden. Vì plant tất định (seed cố định), RTL trả đúng mọi khung khi và chỉ khi vòng kín chạy với
+RTL trùng vòng kín chạy với Golden: trước khung sai đầu tiên, hai vòng giống hệt nhau (D22).
+
 \section{Quy trình build}
-TODO.
+Firmware build bằng xPack \texttt{riscv-none-elf-gcc} với \texttt{-march=rv32i -mabi=ilp32 -O2}, link script đặt code
+ở IMEM 16~KB, rồi \texttt{bin2hex.py} đổi thành \texttt{firmware.hex}. File hex được nạp vào IMEM lúc mô phỏng
+(\texttt{\$readmemh}) và lúc tổng hợp (khởi tạo ROM), nên mỗi firmware chạy trên board là một lần compile Quartus.
+\texttt{fpga/board.py} build sẵn ba ảnh (HIL, F7, bench), giữ \texttt{.sof} theo tên và in slack setup sau mỗi lần build;
+cả ba ảnh có slack +4.907~ns ở 50~MHz. Mọi bước chạy được bằng một lệnh \texttt{make} ở thư mục gốc:
+\begin{itemize}
+  \item \texttt{make w8}: firmware F7 trên SoC trong ModelSim và bảng hiệu năng;
+  \item \texttt{make hil\_sim}: mọi kịch bản HIL trên RTL SoC;
+  \item \texttt{make board\_build}: ba ảnh FPGA cho board.
+\end{itemize}
+Mọi bảng và hình trong Chương~\ref{ch:results} sinh lại từ \texttt{results/} bằng
+\texttt{report/scripts/make\_tables.py}.

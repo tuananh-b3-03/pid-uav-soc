@@ -17,6 +17,8 @@
  *     0x03 STEP   LEN 26                  0x83  SEQ(2) U[3](12) STATUS(4) CYC(2) CYCLE_LAST(1)
  *                 SEQ(2) R[3](12) Y[3](12)       CYC = chu kỳ CPU từ ghi SP đến đọc xong OUT
  *     0x04 RESET  LEN 0                   0x84  STATUS(4)          (SOFT_RST, giữ cấu hình)
+ *     0x05 CFG_LIVE LEN 100               0x85  STATUS(4)          (như CFG nhưng KHÔNG SOFT_RST: I, D,
+ *                                                                   Y_PREV, FIRST giữ nguyên; Tuần 11)
  *   Lúc khởi động: 0x80 READY (LEN 0).  Lỗi: 0xFF ERR, payload CODE(1) TYPE(1).
  *
  * Build:  board   make -B SRCS_C=hil_fw.c                         (115200 baud)
@@ -30,11 +32,12 @@
 #ifndef HIL_BAUDDIV
 #define HIL_BAUDDIV   434u              /* 115200 @ 50 MHz */
 #endif
-#define HIL_VERSION   1u
+#define HIL_VERSION   2u
 #define HIL_SYNC      0xA5u
 #define HIL_MAXLEN    100u
 
-enum { T_PING = 0x01, T_CFG = 0x02, T_STEP = 0x03, T_RESET = 0x04, T_READY = 0x80, T_ERR = 0xFF };
+enum { T_PING = 0x01, T_CFG = 0x02, T_STEP = 0x03, T_RESET = 0x04, T_CFG_LIVE = 0x05,
+       T_READY = 0x80, T_ERR = 0xFF };
 enum { E_CRC = 1, E_LEN = 2, E_TYPE = 3, E_OVERRUN = 4, E_NOPID = 5 };
 
 #define LEN_CFG   100u
@@ -123,7 +126,7 @@ static void tx_status(uint8_t type)
     tx_frame(type | 0x80u, txb, 4);
 }
 
-static void do_cfg(void)
+static void do_cfg(uint8_t type)
 {
     int32_t cfg[8];
     const uint8_t *p = rxb + 4;
@@ -133,9 +136,12 @@ static void do_cfg(void)
         pid_hw_config(k, cfg);
     }
     mode = rd32(rxb) & MODE_MASK;
-    PID_CTRL = mode | PID_HW_EN(7u) | PID_CTRL_SOFT_RST;
-    PID_STATUS = PID_STATUS_DONE | PID_STATUS_START_ERR | PID_STATUS_WERR;     /* W1C */
-    tx_status(T_CFG);
+    if (type == T_CFG) {
+        PID_CTRL = mode | PID_HW_EN(7u) | PID_CTRL_SOFT_RST;
+        PID_STATUS = PID_STATUS_DONE | PID_STATUS_START_ERR | PID_STATUS_WERR; /* W1C */
+    }
+    /* CFG_LIVE: MODE mới có hiệu lực ở lần START kế tiếp (CTRL được ghi lại cùng START trong do_step) */
+    tx_status(type);
 }
 
 static void do_step(void)
@@ -226,8 +232,9 @@ int main(void)
             tx_frame(T_PING | 0x80u, txb, 7);
             break;
         case T_CFG:
+        case T_CFG_LIVE:
             if (len != LEN_CFG) { tx_err(E_LEN, type); break; }
-            do_cfg();
+            do_cfg(type);
             break;
         case T_STEP:
             if (len != LEN_STEP) { tx_err(E_LEN, type); break; }

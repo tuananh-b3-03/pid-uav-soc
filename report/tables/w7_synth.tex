@@ -1,0 +1,23 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Tổng hợp Quartus Prime Lite 25.1, Cyclone V 5CSXFC6D6F31C6: SoC trước và sau khi gắn PID Engine}
+\label{tab:w7-synth}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrr}
+\toprule
+Chỉ số & SoC không engine & SoC có engine & Chênh lệch & \texttt{q\_mul} riêng \\
+\midrule
+ALM & 2811 & 3645 & +834 & 189 \\
+Register & 3879 & 4004 & +125 & 179 \\
+Khối DSP & 0 & 3 & +3 & 3 \\
+Bit bộ nhớ & 262144 & 262144 & +0 & 0 \\
+fmax Slow 85 °C (MHz) & 63.35 & 66.26 & +2.91 & 120.19 \\
+fmax Slow 0 °C (MHz) & 64.17 & 66.62 & +2.45 & 118.12 \\
+Setup slack (ns) & 4.214 & 4.907 & +0.69 & 11.534 \\
+Hold slack (ns) & 0.168 & 0.167 & -0 & 0.119 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

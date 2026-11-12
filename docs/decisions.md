@@ -446,3 +446,102 @@ kín 3 trục tự so với `bench_vectors.h`) thuộc Tuần 8.
   thành word (compiler được phép xếp các lệnh không-volatile này sau lần đọc bộ đếm đầu) và đọc biến `mode`.
   Số 69 chu kỳ của D21 vẫn là số đo end-to-end chuẩn cho REQ-05; 91 chu kỳ vẫn chỉ 0.18 % CPU ở 1 kHz.
 - Một bước HIL trong mô phỏng ≈ 4 600 chu kỳ, gần như toàn bộ là truyền UART (55 byte × 10 bit × 8 chu kỳ).
+
+## D23. Chuẩn bị chạy trên board (Tuần 10)
+
+Board DE10-Standard chưa mượn được, nên Tuần 10 chia hai phần: chuẩn bị và kiểm mọi thứ không cần board (xong),
+rồi chạy theo `docs/board_runbook.md` khi có board (chưa làm).
+
+- **Ba ảnh FPGA dựng sẵn** (`fpga/board.py build all`, `make board_build`): `hil` (`hil_fw.c`, 115200 baud), `f7`
+  (`pid_test.c`), `bench` (`bench_main.c -DNO_F32`; soft-float cần IMEM 32 KB nên chỉ có trong mô phỏng). Firmware
+  nằm trong khởi tạo IMEM nên mỗi firmware là một lần compile; script giữ `.sof` theo tên, chép firmware đã dùng
+  thành `output_files/firmware_<tên>.hex`, in slack setup và trả `fpga/firmware.hex` về bring-up. Nạp:
+  `fpga/board.py program <tên>` (đọc `jtagconfig` để tìm cáp và vị trí FPGA 5CS… trong chuỗi JTAG).
+- **Kiểm ảnh board trong ModelSim**: `hil_host.py --backend sim --sim-baud 434` chạy đúng file hex sẽ nạp (115200
+  baud, 4 340 chu kỳ/byte) vài bước; kết quả ghi riêng (`*_simboard.csv`, `w10_hil_sim_board_image.csv`).
+- **Kiểm backend `fpga` không cần board**: `hil_fw.c` build cho PC (UART giả lập, engine = C reference `pid_sw.c`)
+  chạy sau một cổng serial ảo (pty); `hil_host.py --backend fpga` nói chuyện với nó qua pyserial như với board.
+  Kết quả: PING đúng ID và BAUDDIV, E1 + E3a + E3b 1 400 bước 0 mismatch; sai 1 LSB cố ý ở một bước bị đếm đúng
+  1 mismatch đúng bước đó; "board" chết giữa chừng → báo `LỖI giao tiếp`, REQ-07 KHÔNG ĐẠT, không traceback.
+- **Công cụ UART** (`hil/uart_tool.py`): `list`, `loopback` (kiểm adapter trước khi cắm board), `ping` (khứ hồi),
+  `capture` (ghi log text của `pid_test.c` / `bench_main.c` để đưa vào `parse_hw_log.py` / `parse_bench_log.py`).
+- **Kết quả board tách khỏi kết quả mô phỏng**: `parse_hw_log.py --source board` → `w10_board_hw_loop.csv`,
+  `w10_board_speedup.csv` (dùng baseline đo trên board nếu có); HIL → `hil/logs/*_fpga.csv`,
+  `results/w10_hil_board.csv`. `model/w10_board_compare.py` so board với ModelSim: cùng RTL, cùng firmware, bộ nhớ
+  on-chip 1 chu kỳ nên kỳ vọng trùng khít cả số chu kỳ; khác biệt nghĩa là mô phỏng không mô tả đúng phần cứng.
+- **Timing đã sẵn cho board**: setup slack +4.907 ns ở Slow 85 °C (D20); UART_RXD, KEY, SW qua bộ đồng bộ 2 FF
+  trong RTL và là false path trong SDC.
+
+Kết quả board (B1–B5 trong runbook) ghi ở đây khi chạy.
+
+## D24. Kiểm chứng mở rộng và báo cáo (Tuần 11)
+
+Board vẫn chưa có, nên Tuần 11 mở rộng kiểm chứng bằng Golden và RTL, rồi viết Chương 4–6 của báo cáo.
+
+- **Khung `CFG_LIVE` (0x05), firmware HIL v2**: ghi cấu hình 3 kênh + MODE mà **không SOFT_RST** (I, D, Y_PREV, E_PREV,
+  FIRST giữ nguyên), MODE mới có hiệu lực ở lần START kế tiếp. Đây là trường hợp dùng thật của "gain là thanh ghi":
+  gain scheduling giữa chuyến bay. Host thêm sự kiện `events: cfg_live` trong kịch bản; Golden đổi `cfg`, `aw_en`,
+  `d_on_meas` của kênh mà giữ trạng thái. Kịch bản còn có thể đặt plant (`J`, `tau_m`, `k_u`) và gain riêng từng trục;
+  kịch bản dài đánh dấu `"sim": false` không chạy trong `--backend sim --scenario all`.
+- **E4** (`hil/scenarios/E4_gainsched.json`): plant nặng J × 1.5, k_u × 0.5 (sweep: gain danh định không đạt). Gain danh
+  định → bước 50 deg/s không xác lập trong cửa sổ đo; 400 ms đổi sang gain sweep đã tune lại qua CFG_LIVE → bước kế tiếp
+  roll 43 ms / 7.4 % / 131 ms, pitch 53 / 4.6 / 77, yaw 96 / 2.0 / 144, đạt chỉ tiêu mục 4. Δu ngay lúc đổi gain
+  8.5–15.8 PWM (e ≈ 0, I giữ nguyên). 800 ms đổi D_SRC yaw = 0 (kiểm MODE đổi giữa chừng).
+- **E5** (`E5_soak.json`, 30 s, 30 000 bước): setpoint ngẫu nhiên mỗi 0.2–0.6 s (±150 / ±100 deg/s), nhiễu tải ngẫu
+  nhiên, nhiễu gyro, seed cố định. Golden: 0 bước OVF; bão hòa 1.8 / 4.0 / 10.6 % thời gian; AWF 553 / 1195 / 3187 bước.
+  Mô phỏng RTL cần ~140 triệu chu kỳ (~70 phút) nên để cho board (~2.5 phút ở 115 200 baud).
+- **Sweep HIL** (`hil/sweep_hil.py`): 27 lần chạy, lần i ghép plant thứ i của 3 trục trong `sweep_plant.csv` và nạp gain
+  sweep đã chọn qua CFG. Golden fixed-point: **81/81 trục×plant đạt chỉ tiêu**, kết luận trùng sweep float 81/81, chênh
+  lệch lớn nhất fixed − float: rise 0, vọt lố 0, settle 1 ms; 0 bước OVF; |u| ≤ 500 (`results/w11_sweep_hil_golden.csv`,
+  `plots/w11_sweep_hil.png`). RTL (ModelSim, `make w11_sim`): 3 plant góc S01, S14, S27 đạt 9/9 cặp trục × plant, 0 mismatch, 0 lỗi, fixed − float = 0 ở cả 3 chỉ tiêu, trùng từng dòng với Golden (`results/w11_sweep_hil_sim.csv`).
+- **Kiểm trước khi chạy ModelSim**: firmware v2 build cho PC (UART giả lập, engine = `pid_sw.c`): E1, E2a, E3b, E4 và
+  3 000 bước đầu E5 trả đúng mọi khung; qua cổng serial ảo `--backend fpga` 31 000 bước (E4 + E5) 0 mismatch, sweep 3
+  plant 0 mismatch; lỗi cố ý 1 LSB ở bước 599 bị đếm đúng 1 mismatch tại k = 599.
+- **Báo cáo**: Chương 4 (datapath, q_mul, FSM, MMIO, đa chu kỳ vs song song), Chương 5 (MMIO trong SoC, driver, giao
+  thức HIL, build), Chương 6 (phương pháp, đơn vị/RTL/đột biến, hiệu năng, HIL, kiểm chứng mở rộng, tài nguyên, board,
+  bảng REQ). Bảng mới sinh từ `results/` bằng `report/scripts/make_tables.py` (thêm thoát `^ ~ { }`); mục chờ số liệu
+  RTL/board đánh dấu `\cho{...}` (màu cam). Biên dịch thử bằng XeLaTeX: 30 trang, không lỗi.
+
+**Kết quả RTL (ModelSim, firmware HIL v2, BAUDDIV 8):** E4 1 000 bước, 0 mismatch, 0 lỗi, 88 chu kỳ CPU/bước; các chỉ tiêu sau khi đổi gain trùng Golden (`results/w11_hil_sim.csv`). Sweep 3 plant góc: 3 × 800 bước, 0 mismatch, 0 lỗi, 9/9 đạt. Còn chờ board: E5 (30 000 bước) và B1–B5.
+
+## D25. Kiểm board khi chưa có UART (Tuần 10, bổ sung)
+
+Board đã có nhưng chưa có adapter USB-UART, nên các bước B1–B4 (đều qua UART) chưa chạy được. Hai kiểm chứng đọc bằng LEDR:
+- Ảnh `f7` (sẵn có): `pid_test.c` đặt LEDR = 0x155 khi PASS, 0x2AA khi FAIL.
+- Ảnh `ledtest` mới (`sw/ledtest.c`): chạy lại các bài đo F7 một lần lúc khởi động (cùng vector và cách đo), hiển thị ID,
+  CYCLE_LAST, chu kỳ HW3 / HW1, số lỗi lên LEDR theo SW[3:0] (byte chọn bằng SW4), mẫu 0xA55A để kiểm dây LEDR, kiểu LEDR theo SW,
+  nhấp nháy 1 Hz để bấm giờ kiểm xung 50 MHz, chạy đèn; KEY[0] reset. In thêm một dòng `LEDTEST,...` ra UART (dùng cho ModelSim
+  và khi đã có adapter).
+- Kỳ vọng: ID 0x50494410, CYCLE_LAST 36 / 12, HW3 69, HW1 26 (đúng `results/w8_hw_loop.csv`), 0 lỗi. `model/w10_ledtest.py`
+  đối chiếu số đọc từ LEDR (`--set`) hoặc dòng UART / transcript (`--log`) với kỳ vọng, ghi `results/w10_board_ledtest.csv`
+  (hoặc `w10_ledtest_sim.csv` với ModelSim). `make ledtest_sim` chạy firmware trên RTL và đối chiếu.
+- Biên dịch thử bằng clang rv32i: sạch (-Wall -Wextra), 4.6 KB; gcc rv32i và Quartus do `board.py build ledtest` thực hiện.
+- Lưu ý: `fpga/output_files/pid_uav_soc.sof` chỉ là bản copy của lần compile gần nhất (hil), không phải ảnh bring-up.
+- Chưa kiểm được không UART: ping, HIL E1–E5 (REQ-07 trên board), bảng chu kỳ tách pha, SW baseline.
+
+## D26. Kết quả trên board DE10-Standard (Tuần 10, B1 và B2)
+
+Đã có board và adapter USB-UART 3.3 V (COM7; GPIO[0] → RX adapter, GPIO[1] ← TX adapter, GND chung). Nạp ảnh `hil` (firmware v2) qua Programmer.
+- **B1:** `uart_tool.py ping`: ID 0x50494410 (PID Engine ok), firmware HIL v2, BAUDDIV 434 (= 115 207 baud ở 50 MHz), 20/20 PING, khứ hồi 1.40–1.66 ms.
+  Sửa lỗi của công cụ: khi không có trả lời, dòng tổng kết tính "20 − số lỗi" nên báo nhầm 19/20 (thực tế gửi đúng 1 lần, 0 trả lời);
+  nay đếm số trả lời thật và báo `PING FAIL` khi bằng 0.
+- **B2:** `hil_host.py --backend fpga --scenario all` (E1, E2a, E2b, E3a, E3b, E4, E5): **37 400 bước, 0 mismatch, 0 lỗi → REQ-07 đạt trên board**;
+  88 chu kỳ CPU/bước (bằng ModelSim). E1 roll/pitch/yaw rise 35/33/52 ms, vọt lố 4.5/4.4/5.4 %, settle 49/48/206 ms; E2 thoát bão hòa 193 ms (AW) so với 202 ms (tắt),
+  vọt lố 0.0 % so với 17.3 %; E3 u tại bước setpoint 260.5 so với 500; E4 sau CFG_LIVE roll 43/7.4/131, pitch 53/4.6/77, yaw 96/2.0/144 (bằng RTL), Δu lúc đổi gain
+  −12.0/−8.5/−15.8; E5 30 000 bước trong 170.2 s, bão hòa 1.84/3.98/10.6 %, AWF 553/1195/3187, 0 OVF (bằng Golden).
+  Ghi vào `results/w10_hil_board.csv`, `results/plots/w10_hil_board.png`, `hil/logs/*_fpga.csv`.
+- Còn lại: B3 (`f7`, HW3 = 69), B4 (`bench`), B5 (`make board_compare`) và ảnh `ledtest` (D25).
+
+### D26 (tiếp). B3, B4, B5 và sự cố adapter
+- **B3** (`f7`): HW3 69/69/69, HW1 26, HW3_WR / WAIT / RD 18 / 43 / 14, CYCLE_LAST 36 / 12, status_err 0, `PIDTEST PASS` → REQ-05 0.138 % trên board.
+  `ledtest` qua UART (`results/w10_board_ledtest.csv`): 15/15 mục trùng kỳ vọng.
+- **B4** (`bench`, 16 KB, không float): MUL_I64 52/260/780, MUL_SA 11/168/384, PID1_I64 431/1620/3366, PID3_I64 1326/4881/10131,
+  PID1_SA 235/1084/1889, PID3_SA 738/3316/5719, 0 lỗi; trùng `w3_sw_baseline.csv`. Tăng tốc 3 kênh (theo trung bình) ×70.7 (int64), ×48.1 (shift-add).
+- **B5** (`w10_board_compare.py`): 17 mục đo trên board, 0 khác mô phỏng (`results/w10_board_vs_sim.csv`). Chưa chạy trên board: sweep S01/S14/S27 (tùy chọn).
+- **Sự cố adapter USB-UART**: hai lần `capture` nhận một khúc cuối của lần in trước lặp lại liên tục ("ND\r\n", rồi khúc 45 byte
+  `overhead_pair…END`). Lần tháo dây TX của board vẫn nhận 383 KB trong ≤ 5 s (> 6 lần dung lượng 115 200 baud) → nguồn là adapter/driver
+  trên PC, không phải board. Rút cắm lại adapter và mở `capture` trước khi bấm KEY[0] thì hết. `uart_tool.py capture` nay phát hiện dữ liệu
+  lặp chu kỳ và báo lỗi.
+- **Sweep 81 plant trên board** (`sweep_hil.py --backend fpga`): 27 lần × 800 bước = 21 600 bước, 0 mismatch, 0 lỗi, 81/81 đạt, trùng kết luận float 81/81,
+  chênh lệch fixed − float lớn nhất: rise 0, vọt lố 0, settle 1 ms; 0 OVF (`results/w11_sweep_hil_fpga.csv`, 123 s). B5 cập nhật: 20 mục, 0 khác mô phỏng.
+  Tổng HIL trên board: 59 000 bước, 0 mismatch.

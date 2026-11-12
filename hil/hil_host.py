@@ -19,8 +19,9 @@ Backend:
           Golden (đến khung sai đầu tiên hai vòng giống hệt nhau). Cần tb/firmware.hex = hil_fw.c build với
           -DHIL_BAUDDIV=8 (make hil_fw_sim).
 
-Ra: hil/logs/<id>_<backend>.csv (từng bước), results/w9_hil_<backend>.csv (tóm tắt + metric),
-    results/plots/w9_hil.png/.pdf (khi chạy đủ E1, E2a/b, E3a/b). Thoát mã 1 nếu có mismatch hoặc lỗi.
+Ra: hil/logs/<id>_<backend>.csv (từng bước); tóm tắt + metric ở results/w9_hil_<golden|sim>.csv hoặc
+    results/w10_hil_board.csv (fpga); hình results/plots/w9_hil.png hoặc w10_hil_board.png (khi chạy đủ E1, E2a/b,
+    E3a/b). Thoát mã 1 nếu có mismatch, lỗi STATUS hoặc lỗi giao tiếp.
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ import struct
 import subprocess
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,7 @@ sys.path.insert(0, str(ROOT / "model"))
 from fixed import from_q, to_q  # noqa: E402
 from pid_fixed import FLAG_AWF, FLAG_OVF, FLAG_SAT, PidFixedCfg, PidFixedChannel  # noqa: E402
 from plant import DEFAULT_AXES, RateAxis  # noqa: E402
+from pid_float import PidGains  # noqa: E402
 from run_w1_step import GAINS, TARGET  # noqa: E402
 
 TS = 1e-3
@@ -60,7 +62,7 @@ RESULTS = ROOT / "results"
 
 # ---------------------------------------------------------------- giao thức (khớp sw/hil_fw.c)
 SYNC = 0xA5
-T_PING, T_CFG, T_STEP, T_RESET, T_READY, T_ERR = 0x01, 0x02, 0x03, 0x04, 0x80, 0xFF
+T_PING, T_CFG, T_STEP, T_RESET, T_CFG_LIVE, T_READY, T_ERR = 0x01, 0x02, 0x03, 0x04, 0x05, 0x80, 0xFF
 ERR_NAMES = {1: "CRC", 2: "LEN", 3: "TYPE", 4: "OVERRUN", 5: "NOPID"}
 PID_ID = 0x50494410
 ST_BUSY, ST_DONE, ST_START_ERR, ST_WERR = 1 << 0, 1 << 1, 1 << 2, 1 << 3
@@ -173,6 +175,14 @@ class GoldenDevice:
         self.status = (self.status & ~ST_FLAGS) | 0x70
         return self.status
 
+    def configure_live(self, mode: int, cfgs: list[PidFixedCfg]) -> int:
+        """Ghi cấu hình + MODE mà không SOFT_RST: I, D, Y_PREV, E_PREV, FIRST giữ nguyên (gain scheduling)."""
+        for k, (ch, c) in enumerate(zip(self.ch, cfgs)):
+            ch.cfg = c
+            ch.aw_en = bool(mode >> (8 + k) & 1)
+            ch.d_on_meas = bool(mode >> (12 + k) & 1)
+        return self.status
+
     def step(self, seq: int, r: list[int], y: list[int]) -> StepReply:
         u, st = [], ST_DONE
         for k, c in enumerate(self.ch):
@@ -241,6 +251,9 @@ class SerialDevice:
     def reset(self) -> int:
         return struct.unpack("<I", self._xfer(T_RESET, b""))[0]
 
+    def configure_live(self, mode: int, cfgs: list[PidFixedCfg]) -> int:
+        return struct.unpack("<I", self._xfer(T_CFG_LIVE, cfg_payload(mode, cfgs)))[0]
+
     def step(self, seq: int, r: list[int], y: list[int]) -> StepReply:
         return StepReply.decode(self._xfer(T_STEP, step_payload(seq, r, y)))
 
@@ -273,6 +286,11 @@ class RecordingDevice(GoldenDevice):
         self._req(T_RESET, b"", struct.pack("<I", st))
         return st
 
+    def configure_live(self, mode: int, cfgs: list[PidFixedCfg]) -> int:
+        st = super().configure_live(mode, cfgs)
+        self._req(T_CFG_LIVE, cfg_payload(mode, cfgs), struct.pack("<I", st))
+        return st
+
     def step(self, seq: int, r: list[int], y: list[int]) -> StepReply:
         rep = super().step(seq, r, y)
         self._req(T_STEP, step_payload(seq, r, y), rep.encode())
@@ -291,8 +309,15 @@ def load_scenario(sid: str) -> dict:
     return json.loads(hits[0].read_text(encoding="utf-8"))
 
 
-def all_ids() -> list[str]:
-    return [p.stem.split("_")[0] for p in sorted(SCEN_DIR.glob("*.json"))]
+def all_ids(backend: str = "golden") -> list[str]:
+    """Mọi kịch bản; với sim bỏ các kịch bản dài đánh dấu "sim": false (chạy trên board, hoặc gọi tên rõ ràng)."""
+    ids = []
+    for p in sorted(SCEN_DIR.glob("*.json")):
+        sc = json.loads(p.read_text(encoding="utf-8"))
+        if backend == "sim" and sc.get("sim", True) is False:
+            continue
+        ids.append(p.stem.split("_")[0])
+    return ids
 
 
 def pw(table, t: float) -> float:
@@ -304,14 +329,29 @@ def pw(table, t: float) -> float:
     return v
 
 
-def scenario_cfgs(sc: dict) -> list[PidFixedCfg]:
+def axis_gains(a: str, g: dict | None) -> PidGains:
+    """Gain danh định (run_w1_step.GAINS) hoặc {"kp", "ki", "kd", "tf"} của kịch bản; giới hạn giữ mặc định."""
+    if not g:
+        return GAINS[a]
+    return replace(GAINS[a], **{k: float(v) for k, v in g.items()})
+
+
+def scenario_cfgs(sc: dict, gains: dict | None = None) -> list[PidFixedCfg]:
     cfgs = []
     for a in AXES:
-        c = PidFixedCfg.from_gains(GAINS[a], TS)
-        for k, v in sc["axes"].get(a, {}).get("cfg", {}).items():
+        ax = sc["axes"].get(a, {})
+        g = (gains or {}).get(a, ax.get("gains"))
+        c = PidFixedCfg.from_gains(axis_gains(a, g), TS)
+        for k, v in ax.get("cfg", {}).items():
             setattr(c, k, to_q(v) if isinstance(v, float) else v)
         cfgs.append(c)
     return cfgs
+
+
+def axis_plant(a: str, sc: dict):
+    """Plant tham chiếu, hoặc {"J", "tau_m", "k_u"} tuyệt đối của kịch bản (sweep plant)."""
+    pl = sc["axes"].get(a, {}).get("plant")
+    return replace(DEFAULT_AXES[a], **{k: float(v) for k, v in pl.items()}) if pl else DEFAULT_AXES[a]
 
 
 @dataclass
@@ -326,7 +366,8 @@ class RunLog:
 
 def run_loop(sc: dict, dev, shadow: GoldenDevice | None, n_steps: int | None) -> RunLog:
     log = RunLog(sc["id"], dev.name)
-    plants = [RateAxis(DEFAULT_AXES[a], np.random.default_rng(sc.get("seed", 1) + k)) for k, a in enumerate(AXES)]
+    params = [axis_plant(a, sc) for a in AXES]
+    plants = [RateAxis(p, np.random.default_rng(sc.get("seed", 1) + k)) for k, p in enumerate(params)]
     mode = mode_word(sc["aw_en"], sc["d_on_meas"])
     cfgs = scenario_cfgs(sc)
     st = dev.configure(mode, cfgs)
@@ -336,8 +377,18 @@ def run_loop(sc: dict, dev, shadow: GoldenDevice | None, n_steps: int | None) ->
         raise SystemExit(f"{sc['id']}: CFG_ERR (STATUS 0x{st:08x})")
     n = int(round(sc["t_end"] / TS)) if n_steps is None else min(n_steps, int(round(sc["t_end"] / TS)))
     ax = sc["axes"]
+    events = {int(round(ev["t"] / TS)): ev for ev in sc.get("events", [])}
     for k in range(n):
         t = k * TS
+        ev = events.get(k)
+        if ev and ev["type"] == "cfg_live":                  # đổi gain/MODE giữa chuyến bay, không reset trạng thái
+            mode = mode_word(ev.get("aw_en", sc["aw_en"]), ev.get("d_on_meas", sc["d_on_meas"]))
+            cfgs = scenario_cfgs(sc, ev.get("gains"))
+            st = dev.configure_live(mode, cfgs)
+            if shadow is not None:
+                shadow.configure_live(mode, cfgs)
+            if st & (ST_CFG_ERR | ST_WERR):
+                log.errors.append(f"k={k}: STATUS 0x{st:08x} sau CFG_LIVE")
         r = [pw(ax.get(a, {}).get("r", [[0, 0]]), t) for a in AXES]
         rq = [to_q(v) for v in r]
         yq = [to_q(p.measure(sc.get("noise", False))) for p in plants]
@@ -362,7 +413,7 @@ def run_loop(sc: dict, dev, shadow: GoldenDevice | None, n_steps: int | None) ->
                    cycle_last=rep.cycle_last if rep.cycle_last is not None else "")
         log.rows.append(row)
         for i, a in enumerate(AXES):
-            p = DEFAULT_AXES[a]
+            p = params[i]
             d = pw(ax.get(a, {}).get("dist_nm", [[0, 0]]), t)
             d += pw(ax.get(a, {}).get("dist_frac", [[0, 0]]), t) * p.k_u * from_q(cfgs[i].out_max)
             plants[i].step(from_q(rep.u[i]), TS, d)
@@ -413,7 +464,7 @@ def sim_check(rec: RecordingDevice, log: RunLog, tx_path: Path) -> None:
             if ident != PID_ID:
                 log.errors.append(f"PING ID 0x{ident:08x}")
             print(f"  RTL: ID 0x{ident:08x}, firmware HIL v{ver}, BAUDDIV {bdiv}")
-        elif t in (T_CFG | 0x80, T_RESET | 0x80):
+        elif t in (T_CFG | 0x80, T_RESET | 0x80, T_CFG_LIVE | 0x80):
             st = struct.unpack("<I", p)[0]
             if st & (ST_CFG_ERR | ST_START_ERR | ST_WERR):
                 log.errors.append(f"khung {i}: STATUS 0x{st:08x} sau CFG/RESET")
@@ -436,8 +487,8 @@ def sim_check(rec: RecordingDevice, log: RunLog, tx_path: Path) -> None:
         log.errors.append(f"RTL trả {step_i}/{len(log.rows)} khung STEP")
 
 
-def run_vsim(sid: str, stim: Path, tx: Path, vsim: str, max_wait: int) -> Path:
-    do = (f"set PID 1; set FW 1; set STIM {stim.name}; set UOUT {tx.name}; set BAUD 8; "
+def run_vsim(sid: str, stim: Path, tx: Path, vsim: str, max_wait: int, baud_div: int = 8) -> Path:
+    do = (f"set PID 1; set FW 1; set STIM {stim.name}; set UOUT {tx.name}; set BAUD {baud_div}; "
           f"set CYC {max_wait}; do run_tb.do")
     logf = TB / f"hil_{sid}.log"
     if tx.exists():
@@ -460,8 +511,36 @@ def arrays(rows: list[dict], a: str) -> dict[str, np.ndarray]:
             "sat": np.array([(int(r["status"], 16) >> (8 + AXES.index(a))) & 1 for r in rows], dtype=float)}
 
 
+def window_metrics(s: dict[str, np.ndarray], t0: float, t1: float) -> dict:
+    """Bước setpoint tại t0 (từ r trước t0 sang r tại t0), xét đến t1: rise 10–90 %, vọt lố, settle ±5 %."""
+    t = s["t"]
+    k0 = int(np.searchsorted(t, t0 - 1e-9))
+    win = (t >= t0 - 1e-9) & (t < t1 - 1e-9)
+    r0, r1 = s["r"][k0 - 1], s["r"][k0]
+    amp = r1 - r0
+    if amp == 0:
+        return {}
+    y = (s["w"][win] - r0) / amp
+    tw = t[win] - t0
+
+    def first(level: float) -> float:
+        i = np.nonzero(y >= level)[0]
+        return float(tw[i[0]]) if i.size else float("inf")
+
+    out_i = np.nonzero(np.abs(y - 1.0) > 0.05)[0]
+    settle = 0.0 if not out_i.size else (float(tw[out_i[-1] + 1]) if out_i[-1] + 1 < tw.size else float("inf"))
+    rise = first(0.9) - first(0.1)
+    return {"rise_ms": round(1e3 * rise, 1) if np.isfinite(rise) else "inf",
+            "overshoot_pct": round(100 * max(0.0, float(y.max()) - 1.0), 1),
+            "settle_ms": round(1e3 * settle, 1) if np.isfinite(settle) else "inf",
+            "du_at_step": round(float(s["u"][k0] - s["u"][k0 - 1]), 1)}
+
+
 def metrics(sc: dict, rows: list[dict]) -> dict:
     m: dict = {}
+    full = int(round(sc["t_end"] / TS))
+    if len(rows) < full:                                  # --steps: kịch bản bị cắt, metric không có nghĩa
+        return {"note": f"cắt còn {len(rows)}/{full} bước, bỏ qua metric"}
     if sc["metric"] == "step":
         from run_w1_step import step_metrics  # noqa: PLC0415
         ok = True
@@ -485,6 +564,26 @@ def metrics(sc: dict, rows: list[dict]) -> dict:
         m.update(axis=a, t_exit_ms=round(1e3 * float(t_exit), 1), overshoot_pct=round(float(os_pct), 1),
                  t_settle_ms=round(1e3 * t_set, 1) if np.isfinite(t_set) else "inf",
                  sat_ms=int(s["sat"].sum()))
+    elif sc["metric"] == "windows":
+        for t0, t1, lbl in sc["windows"]:
+            for a in AXES:
+                wm = window_metrics(arrays(rows, a), t0, t1)
+                if wm:                                   # trục không có bước setpoint trong cửa sổ: bỏ
+                    m[f"{a} @{int(t0 * 1e3)} ms ({lbl})"] = wm
+        for ev in sc.get("events", []):
+            k = int(round(ev["t"] / TS))
+            if 0 < k < len(rows):
+                m[f"Δu tại CFG_LIVE {int(ev['t'] * 1e3)} ms"] = {
+                    a: round(from_q(int(rows[k][f"u_{a}"])) - from_q(int(rows[k - 1][f"u_{a}"])), 1) for a in AXES}
+    elif sc["metric"] == "soak":
+        st = np.array([int(r["status"], 16) for r in rows])
+        for i, a in enumerate(AXES):
+            s = arrays(rows, a)
+            e = s["r"] - s["w"]
+            m[a] = {"rms_err_dps": round(float(np.sqrt(np.mean(e ** 2))), 2),
+                    "max_abs_u": round(float(np.abs(s["u"]).max()), 1),
+                    "sat_pct": round(100 * float(((st >> (8 + i)) & 1).mean()), 2),
+                    "awf_steps": int(((st >> (12 + i)) & 1).sum()), "ovf_steps": int(((st >> (16 + i)) & 1).sum())}
     elif sc["metric"] == "dkick":
         k0 = int(round(sc["axes"]["roll"]["r"][-1][0] / TS))
         for a in AXES:
@@ -551,7 +650,7 @@ def plot_all(logs: dict[str, list[dict]], backend: str) -> Path | None:
     ax[1, 2].set_title("E3 roll: u quanh bước setpoint")
     ax[1, 2].set_xlabel("t (ms)")
     ax[1, 2].legend(frameon=False)
-    out = RESULTS / "plots" / "w9_hil.png"
+    out = RESULTS / "plots" / ("w10_hil_board.png" if backend == "fpga" else "w9_hil.png")
     out.parent.mkdir(parents=True, exist_ok=True)
     where = {"golden": "Golden Model", "sim": "RTL SoC (ModelSim)", "fpga": "board DE10-Standard"}[backend]
     fig.suptitle(f"HIL vòng kín 1 kHz, plant Iris tham chiếu; PID chạy trên {where}")
@@ -576,8 +675,11 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=1.0)
     ap.add_argument("--no-run", action="store_true", help="sim: chỉ sinh tb/hil_stim_<id>.hex")
     ap.add_argument("--max-wait", type=int, default=200000, help="sim: chu kỳ tối đa chờ một khung trả lời")
+    ap.add_argument("--summary", help="tên file tóm tắt trong results/ (không đuôi), ví dụ w11_hil_golden")
+    ap.add_argument("--sim-baud", type=int, default=8,
+                    help="sim: chu kỳ/bit, phải khớp HIL_BAUDDIV của tb/firmware.hex (434 = ảnh board 115200)")
     a = ap.parse_args()
-    ids = all_ids() if "all" in a.scenario else a.scenario
+    ids = all_ids(a.backend) if "all" in a.scenario else a.scenario
 
     vsim = None
     if a.backend == "sim" and not a.no_run:
@@ -598,16 +700,26 @@ def main() -> int:
         if a.backend == "golden":
             log = run_loop(sc, GoldenDevice(), None, a.steps)
         elif a.backend == "fpga":
-            log = run_loop(sc, dev, GoldenDevice(), a.steps)
+            try:
+                log = run_loop(sc, dev, GoldenDevice(), a.steps)
+            except (OSError, TimeoutError) as e:          # mất khung, CRC, ERR, board reset, rút dây
+                print(f"  LỖI giao tiếp: {e}")
+                summary.append({"scenario": sid, "backend": "fpga", "steps": 0, "mismatch": "", "errors": 1,
+                                "first_mismatch": f"giao tiếp: {e}", "cyc_min": "", "cyc_max": "", "cyc_mean": "",
+                                "metrics": "{}", "wall_s": round(time.time() - t0, 1)})
+                rc = 1
+                break
         else:
             rec = RecordingDevice()
             log = run_loop(sc, rec, None, a.steps)
+            if a.sim_baud != 8:                               # ảnh board trong ModelSim: không ghi đè kết quả Tuần 9
+                log.backend = "simboard"
             stim, tx = TB / f"hil_stim_{sid}.hex", TB / f"hil_tx_{sid}.hex"
             rec.write_stim(stim)
             print(f"  {stim.relative_to(ROOT)}: {len(rec.stim)} mục, {len(log.rows)} bước")
             if a.no_run:
                 continue
-            run_vsim(sid, stim, tx, vsim, a.max_wait)
+            run_vsim(sid, stim, tx, vsim, max(a.max_wait, 60 * 10 * a.sim_baud), a.sim_baud)
             sim_check(rec, log, tx)
         path = write_log(log)
         logs[sid] = log.rows
@@ -636,31 +748,38 @@ def main() -> int:
     if not summary:
         return 0
 
-    out = RESULTS / f"w9_hil_{a.backend}.csv"
+    if a.summary:
+        out = RESULTS / f"{a.summary}.csv"
+    elif a.backend == "fpga":
+        out = RESULTS / "w10_hil_board.csv"
+    elif a.backend == "sim" and a.sim_baud != 8:
+        out = RESULTS / "w10_hil_sim_board_image.csv"
+    else:
+        out = RESULTS / f"w9_hil_{a.backend}.csv"
     with open(out, "w", newline="", encoding="utf-8") as f:
         wr = csv.DictWriter(f, fieldnames=list(summary[0].keys()))
         wr.writeheader()
         wr.writerows(summary)
     print(f"→ {out.relative_to(ROOT)}")
-    fig = plot_all(logs, a.backend)
+    fig = plot_all(logs, a.backend) if not (a.backend == "sim" and a.sim_baud != 8) else None
     if fig:
         print(f"→ {fig.relative_to(ROOT)} (+ .pdf)")
 
-    by = {r["scenario"]: json.loads(r["metrics"]) for r in summary}
-    if "E2a" in by and "E2b" in by:
+    by = {r["scenario"]: json.loads(r["metrics"]) for r in summary if r["metrics"] != "{}"}
+    if "t_exit_ms" in by.get("E2a", {}) and "t_exit_ms" in by.get("E2b", {}):
         on, off = by["E2a"], by["E2b"]
         aw_ok = on["t_exit_ms"] < off["t_exit_ms"] and on["overshoot_pct"] <= off["overshoot_pct"]
         print(f"REQ-06 anti-windup (E2): thoát bão hòa {on['t_exit_ms']} ms (AW bật) so với {off['t_exit_ms']} ms "
               f"(tắt), vọt lố {on['overshoot_pct']} % so với {off['overshoot_pct']} % → {'ĐẠT' if aw_ok else 'KHÔNG ĐẠT'}")
         rc |= 0 if aw_ok else 1
-    if "E3a" in by and "E3b" in by:
+    if "roll" in by.get("E3a", {}) and "roll" in by.get("E3b", {}):
         ka, kb = by["E3a"]["roll"], by["E3b"]["roll"]
         dk_ok = abs(ka["du_step"]) < abs(kb["du_step"]) and not ka["sat_step"]
         print(f"REQ-06 chống D-kick (E3, roll): Δu tại bước setpoint {ka['du_step']} (D_SRC = 1) so với "
               f"{kb['du_step']} (D_SRC = 0), SAT {ka['sat_step']} / {kb['sat_step']} → {'ĐẠT' if dk_ok else 'KHÔNG ĐẠT'}")
         rc |= 0 if dk_ok else 1
     if a.backend != "golden":
-        tot = sum(r["mismatch"] for r in summary)
+        tot = sum(r["mismatch"] or 0 for r in summary)
         err = sum(r["errors"] for r in summary)
         print(f"REQ-07 ({a.backend}): {tot} mismatch, {err} lỗi trên {sum(r['steps'] for r in summary)} bước → "
               f"{'ĐẠT' if tot == 0 and err == 0 else 'KHÔNG ĐẠT'}")

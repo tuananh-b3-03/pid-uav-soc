@@ -1,10 +1,171 @@
 \chapter{Kiểm chứng và kết quả}
 \label{ch:results}
-\section{Regression}
-TODO (Tuần 6).
-\section{Benchmark phần mềm và phần cứng}
-TODO (Tuần 9).
+% Mọi bảng trong chương này sinh từ results/*.csv bằng report/scripts/make_tables.py.
+
+\section{Phương pháp kiểm chứng}
+Golden Model v1.0 (\texttt{model/pid\_fixed.py}) là trọng tài duy nhất: C reference, RTL, firmware và vòng HIL đều được
+so từng bit với nó. Kế hoạch kiểm chứng (\texttt{docs/vplan.md}) chia thành chín mục F1--F9 đi từ khối số học lên vòng
+kín: F1--F3 kiểm từng khối, F4--F6 kiểm \texttt{pid\_core} và \texttt{pid\_mmio}, F7 kiểm firmware trên SoC, F8 kiểm tổng
+hợp, F9 kiểm vòng HIL. Không mục nào dựa vào quan sát dạng sóng bằng mắt: mọi testbench tự kiểm, in một dòng kết quả, và
+một script Python đọc transcript rồi ghi kết quả vào \texttt{results/}.
+
+\section{Kiểm thử đơn vị và RTL}
+Ba khối số học được kiểm với vector sinh từ Golden Model, gồm các ca biên của làm tròn, tràn và so sánh
+(Bảng~\ref{tab:w5-unit}). Testbench \texttt{tb\_q\_mul} chèn ngẫu nhiên chu kỳ trống giữa các lệnh để kiểm pipeline 2 tầng
+không phụ thuộc nhịp phát lệnh.
+\input{tables/w5_unit}
+
+Ở mức engine (Bảng~\ref{tab:w6-pid}), \texttt{tb\_pid\_core} phát lại toàn bộ 12\,571 bước vector trên từng kênh (F4) và so
+cả 12 thanh ghi làm việc tại chu kỳ commit, không chỉ đầu ra. F5 chạy ba kênh trong một lần START với mọi mặt nạ CH\_EN từ
+1 đến 7 và kiểm số chu kỳ, thứ tự commit; F6 kiểm register map, quyền đọc/ghi, giá trị reset, ghi theo byte và ghi khi
+BUSY. Tất cả đều không có sai khác. CYCLE\_LAST đo được nằm trong khoảng 12--36 chu kỳ tùy số kênh bật, đạt REQ-01.
+\input{tables/w6_pid}
+
+Để biết testbench có thật sự bắt được lỗi hay không, sáu đột biến được cấy vào RTL, mỗi đột biến sửa đúng một chỗ trong một
+bản sao (Bảng~\ref{tab:w6-mut}). Cả sáu đều bị ít nhất một testbench bắt, kể cả các lỗi tinh vi như bỏ số hạng làm tròn của
+bộ nhân (M1) hay đảo thứ tự hai phép cộng bão hòa (M2): vì cộng bão hòa không có tính kết hợp, đảo thứ tự cho kết quả khác
+ở các ca tràn.
+\input{tables/w6_mut}
+
+\section{Tích hợp SoC và hiệu năng}
+\label{sec:res-perf}
+Firmware \texttt{pid\_test.c} chạy 64 bước vòng kín ba trục trên engine thật qua bus của lõi RV32I, cùng chuỗi vector
+với baseline phần mềm của Tuần 3, tự so $u$ với Golden và kiểm STATUS, CYCLE\_LAST ở mỗi bước (F7). Kết quả: cả
+$64\times3$ đầu ra khớp bit, không có lỗi STATUS, CYCLE\_LAST = 36 (ba kênh) và 12 (một kênh).
+
+Một vòng ba kênh tốn \textbf{69 chu kỳ CPU} từ lệnh ghi SP đầu tiên đến khi đọc xong OUT, trong đó 18 chu kỳ ghi, 43 chu
+kỳ chờ DONE (36 chu kỳ engine cộng độ trễ poll) và 14 chu kỳ đọc (Bảng~\ref{tab:w8-hw}). Số chu kỳ cố định ở mọi bước,
+trong khi PID phần mềm có ca xấu nhất gấp 2--3 lần ca tốt nhất. Ở 50~MHz và 1~kHz, ngân sách là 50\,000 chu kỳ mỗi vòng,
+nên tải CPU của PID là \textbf{0.138~\%}, đạt REQ-05 ($\le 1$~\%) với biên khoảng bảy lần.
+\input{tables/w8_hw}
+
+So với PID phần mềm trên cùng lõi (Bảng~\ref{tab:w8-speedup}, Hình~\ref{fig:w8-speedup}), engine nhanh hơn 48--105 lần
+ở trung bình và 83--147 lần ở ca xấu nhất cho ba kênh. Tải CPU giảm từ 11.4--20.3~\% xuống 0.138~\%. Phương án thêm
+M-extension vào lõi (Mục~\ref{sec:motivation}) được ước lượng cần khoảng 450 chu kỳ cho ba kênh, tức gần 1~\% tải và vẫn
+để CPU chạy toàn bộ phần bão hòa trong phần mềm.
+\input{tables/w8_speedup}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w8_speedup.png}
+  \caption{Chu kỳ CPU một vòng PID: phần mềm so với PID Engine, và tách pha một vòng của engine}
+  \label{fig:w8-speedup}
+\end{figure}
+
 \section{HIL vòng kín}
-TODO (Tuần 10--11).
+Năm kịch bản HIL chạy trên RTL SoC trong ModelSim theo cách phát lại lock-step (Mục~\ref{sec:hil-proto}): E1 đáp ứng bậc
+ba trục với nhiễu tải và nhiễu gyro; E2a/E2b bão hòa kéo dài với anti-windup bật/tắt; E3a/E3b setpoint nhảy bậc với khâu D
+theo phép đo/theo sai lệch. Tổng cộng 6\,400 bước, \textbf{không có mismatch} so với Golden ở bất kỳ khung nào, CYCLE\_LAST
+= 36 ở mọi bước (Bảng~\ref{tab:w9-hil}). REQ-07 đạt trên RTL.
+
+Vì vòng kín trên RTL trùng bit với Golden, các chỉ tiêu điều khiển đo được cũng là của phần cứng (Hình~\ref{fig:w9-hil}).
+E1 đạt chỉ tiêu ở cả ba trục. Ở E2, khi bật anti-windup, đáp ứng thoát bão hòa không vọt lố, còn khi tắt thì vọt lố
+17.3~\%. Ở E3, khi khâu D tính theo phép đo, $u$ tại mẫu setpoint nhảy gần bằng phần P ($K_p\cdot e = 260$, $u = 260.5$); khi tính theo sai lệch,
+derivative kick đẩy $u$ lên bão hòa 500. Cả hai cơ chế đều chọn được qua thanh ghi CTRL, nên REQ-06 đạt qua HIL.
+\input{tables/w9_hil}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w9_hil.png}
+  \caption{HIL vòng kín trên RTL SoC: E1 (hàng trên), E2 và E3 (hàng dưới)}
+  \label{fig:w9-hil}
+\end{figure}
+
+\section{Kiểm chứng mở rộng}
+\textbf{Nhiều khung drone.} Engine không phụ thuộc plant: gain là thanh ghi ghi lúc chạy. Để kiểm điều này, vòng HIL
+fixed-point được chạy trên toàn bộ 81 plant của phép quét Tuần 1 ($J$, $\tau_m$, $k_u$ nhân 0.5 / 1 / 1.5 cho mỗi trục),
+mỗi plant nạp bộ gain của nó qua khung CFG (Bảng~\ref{tab:w11-sweep}, Hình~\ref{fig:w11-sweep}). Cả 81 tổ hợp trục và
+plant đều đạt chỉ tiêu, chênh lệch so với PID float không quá 1~ms ở thời gian xác lập và bằng 0 ở rise time và vọt lố,
+không có bước tràn nào. Như vậy lượng tử hóa Q16.16/Q1.31 không làm mất chỉ tiêu trên toàn dải plant.
+Trên RTL, ba plant góc (S01, S14, S27; 9 cặp trục $\times$ plant) đạt chỉ tiêu cả 9 cặp, số liệu trùng với Golden từng dòng, 0 mismatch, 0 lỗi; chênh lệch fixed $-$ float bằng 0 ở cả rise time, vọt lố và thời gian xác lập. Trên board, cả 27 lần chạy
+(81 cặp trục $\times$ plant, 21\,600 bước) cho 0 mismatch và cùng kết quả 81/81 đạt như Golden.
+\input{tables/w11_sweep}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w11_sweep_hil.png}
+  \caption{Chỉ tiêu đáp ứng của PID fixed-point qua HIL so với PID float trên 81 plant}
+  \label{fig:w11-sweep}
+\end{figure}
+
+\textbf{Đổi gain giữa chuyến bay.} Kịch bản E4 dùng plant nặng ($J\times1.5$, $k_u\times0.5$, tương ứng mang thêm tải và
+motor yếu đi). Chuyến bay bắt đầu với gain danh định, không đạt chỉ tiêu xác lập trên plant này; tại 400~ms firmware ghi
+bộ gain đã tune lại qua khung CFG\_LIVE mà không reset trạng thái, và tại 800~ms đổi khâu D của trục yaw sang theo sai
+lệch (Bảng~\ref{tab:w11-e4}, Hình~\ref{fig:w11-e4}). Sau khi đổi gain, cả ba trục đạt chỉ tiêu ở bước setpoint kế tiếp;
+bước nhảy của $u$ ngay tại thời điểm đổi gain chỉ 8.5--15.8 PWM, vì lúc đó sai lệch gần 0 và tích phân được giữ nguyên.
+Trên RTL, E4 chạy 1\,000 bước với 0 mismatch và 0 lỗi; các chỉ tiêu tại 450~ms trùng với Golden (roll 43~ms/7.4~\%/131~ms, pitch 53/4.6/77, yaw 96/2.0/144). Thời gian CPU mỗi bước là 88 chu kỳ. Tại 400~ms, $\Delta u$ là $-12.0$, $-8.5$, $-15.8$ PWM; tại 800~ms, $\Delta u$ không quá 0.1 PWM.
+\input{tables/w11_e4}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w11_gainsched.png}
+  \caption{E4: đổi gain qua thanh ghi giữa chuyến bay trên plant nặng}
+  \label{fig:w11-e4}
+\end{figure}
+
+\textbf{Bay dài.} Kịch bản E5 bay 30~s (30\,000 bước) với setpoint ngẫu nhiên đổi mỗi 0.2--0.6~s, nhiễu tải ngẫu nhiên và
+nhiễu gyro, để kiểm engine không tích lũy lỗi hay tràn trong vận hành dài (Bảng~\ref{tab:w11-e5}). Không có bước tràn nào;
+anti-windup hoạt động ở 553--3\,187 bước tùy trục. Kịch bản này quá dài để mô phỏng RTL (khoảng 140 triệu chu kỳ) nên được
+chạy trên board: 30\,000 bước trong 170~s, 0 mismatch so với Golden, các số đo trùng bảng (bão hòa 1.84 / 3.98 / 10.6~\%,
+anti-windup 553 / 1\,195 / 3\,187 bước, không bước tràn).
+\input{tables/w11_e5}
+
 \section{Tài nguyên và timing}
-TODO.
+Bảng~\ref{tab:w7-synth} so SoC trước và sau khi gắn PID Engine (F8). Engine dùng đúng 3 khối DSP, toàn bộ ở
+\texttt{q\_mul} (REQ-03). Theo báo cáo Fitter theo entity, \texttt{pid\_mmio} chiếm 1\,881 ALM và 2\,227 register, trong đó
+\texttt{pid\_core} 706 ALM và 423 register, \texttt{q\_mul} 49 ALM. Mức tăng của cả SoC nhỏ hơn kích thước engine vì ngân hàng
+scratch $64\times32$ bit được thay thế. fmax của SoC là 66.26~MHz ở mô hình Slow 85~°C (setup slack +4.907~ns ở 50~MHz),
+đạt REQ-04; đường găng vẫn ở lõi CPU. Không có latch hay net nhiều nguồn.
+\input{tables/w7_synth}
+
+\section{Kết quả trên board}
+Các phép đo dưới đây chạy trên board DE10-Standard (Cyclone V 5CSXFC6D6F31C6): ảnh HIL (firmware v2, 115\,200 baud) nạp qua
+JTAG, host nối qua adapter USB-UART 3.3~V vào chân GPIO[0] và GPIO[1] (D23, D25).
+
+\textbf{Đường UART (B1).} Lệnh PING nhận lại ID \texttt{0x50494410}, firmware HIL v2 và BAUDDIV 434 (115\,207 baud); cả 20 lần
+đều trả lời đúng, thời gian khứ hồi 1.40--1.66~ms.
+
+\textbf{HIL trên board (B2, REQ-07).} Cả bảy kịch bản E1--E5 chạy lock-step với Golden (Bảng~\ref{tab:w10-hil-board}): tổng
+37\,400 bước, 0 mismatch, 0 lỗi. Mỗi bước tốn đúng 88 chu kỳ CPU từ lúc ghi SP đến lúc đọc OUT, bằng số đo trên ModelSim.
+Các chỉ tiêu điều khiển trùng với kết quả RTL: E1 đạt ở cả ba trục (rise 35 / 33 / 52~ms, vọt lố 4.5 / 4.4 / 5.4~\%),
+E2 thoát bão hòa sau 193~ms với anti-windup và vọt lố 17.3~\% khi tắt, E3 cho $u$ tại bước setpoint 260.5 so với 500,
+E4 giữ chỉ tiêu sau \texttt{CFG\_LIVE} (roll 43~ms / 7.4~\% / 131~ms) và E5 không tràn. Như vậy REQ-07 đạt trên silicon, còn
+REQ-06 đạt qua E2, E3 (Hình~\ref{fig:w10-hil-board}).
+\input{tables/w10_hil_board}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=\linewidth]{w10_hil_board.png}
+  \caption{HIL vòng kín trên board: E1 (hàng trên), E2 và E3 (hàng dưới)}
+  \label{fig:w10-hil-board}
+\end{figure}
+
+\textbf{Hiệu năng trên silicon (B3, B4).} Firmware F7 chạy trên board cho đúng các số đo của ModelSim: vòng 3 kênh
+69 chu kỳ, vòng 1 kênh 26 chu kỳ, tách pha ghi input / chờ DONE / đọc OUT là 18 / 43 / 14, \texttt{CYCLE\_LAST} 36 / 12 và
+self-check 0 lỗi. REQ-05 vì vậy đạt trên board với 0.138~\% tải CPU ở 1~kHz, REQ-01 với 36 chu kỳ. Firmware SW baseline
+(bản 16~KB gồm int64 và shift-add; bản float cần IMEM 32~KB nên chỉ đo trong mô phỏng) cũng cho số chu kỳ trùng ModelSim ở
+cả sáu bài, nên mức tăng tốc ở Bảng~\ref{tab:w8-speedup} đúng cho phần cứng thật: vòng 3 kênh nhanh hơn 70.7 lần so với
+int64 và 48.1 lần so với shift-add (tính theo trung bình). Ảnh \texttt{ledtest} (D25) xác nhận lại ID, \texttt{CYCLE\_LAST}
+và số chu kỳ HW3 / HW1 qua một đường đọc độc lập.
+
+\textbf{So sánh board với mô phỏng (B5).} Cả 20 mục đo được trên board (5 số chu kỳ F7, 6 bài SW baseline, 9 kịch bản HIL
+so từng bước $r$, $y$, $u$) đều trùng với ModelSim, kể cả số chu kỳ. Kết quả này đúng như kỳ vọng vì hai bên chạy cùng RTL,
+cùng firmware và cùng bộ nhớ on-chip một chu kỳ, nên mô phỏng RTL của đề tài có thể dùng thay cho phép đo trên board.
+
+\section{Tổng hợp yêu cầu}
+Bảng~\ref{tab:req-summary} đối chiếu kết quả với bảy yêu cầu đặt ra ở Tuần 1.
+\begin{table}[!htbp]
+\centering\small
+\caption{Kết quả đối chiếu yêu cầu}
+\label{tab:req-summary}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lp{3.6cm}lp{4.8cm}l}
+\toprule
+ID & Yêu cầu & Mục tiêu & Kết quả & Đạt \\
+\midrule
+REQ-01 & Thời gian tính 3 kênh & $\le$ 100 chu kỳ & 36 chu kỳ, cố định (F5; đo lại trên board) & Có \\
+REQ-02 & Khớp bit với Golden & 0 mismatch & 12\,571 vector $\times$ 3 kênh; 64 bước trên SoC (F4, F7) & Có \\
+REQ-03 & Tài nguyên nhân & $\le$ 3 DSP & 3 DSP, một bộ nhân dùng chung (F8) & Có \\
+REQ-04 & fmax toàn SoC & $\ge$ 50~MHz & 66.26~MHz Slow 85~°C (F8) & Có \\
+REQ-05 & Tải CPU ở 1~kHz & $\le$ 1~\% & 0.138~\% (69 chu kỳ/vòng, F7; đo lại trên board) & Có \\
+REQ-06 & Anti-windup, chống D-kick, giới hạn & Qua thanh ghi & F4; HIL E2, E3 trên RTL và board & Có \\
+REQ-07 & HIL trùng bit với mô phỏng & 0 mismatch & 6\,400 bước (F9), 1\,000 bước E4 và 3 $\times$ 800 bước sweep trên RTL; 59\,000 bước trên board (E1--E5 và sweep 81 plant); 0 mismatch & Có \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

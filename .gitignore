@@ -48,3 +48,8 @@ tb/mut/
 tb/hil_stim_*.hex
 tb/hil_tx_*.hex
 tb/hil_*.log
+# Week 11: per-step logs that are large and regenerated in seconds (summaries in results/ are kept)
+hil/logs/S[0-9][0-9]_*.csv
+hil/logs/E5_*.csv
+tb/hil_*.hex
+report/build/

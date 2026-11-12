@@ -1,0 +1,2 @@
+scenario,backend,steps,mismatch,errors,first_mismatch,cyc_min,cyc_max,cyc_mean,metrics,wall_s
+E3a,simboard,5,0,0,,91,91,91.0,"{""note"": ""cắt còn 5/300 bước, bỏ qua metric""}",56.3

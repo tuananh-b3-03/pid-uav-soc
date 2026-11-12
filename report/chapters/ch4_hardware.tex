@@ -1,20 +1,55 @@
 \chapter{Kiến trúc phần cứng PID Engine}
 \label{ch:hw}
-% Số liệu chu kỳ sinh bởi model/pid_arch.py; register map sinh bởi model/regmap.py (docs/microarch.md, D14--D18).
+% Số liệu chu kỳ sinh bởi model/pid_arch.py; register map sinh bởi model/regmap.py (docs/microarch.md, D14--D19).
+
+PID Engine là một slave MMIO trên bus dữ liệu của SoC, tính ba kênh PID (roll, pitch, yaw) theo đúng
+đặc tả Golden Model v1.0 (Chương~\ref{ch:modeling}). Ba ràng buộc định hình kiến trúc: thời gian tính ba kênh
+không quá 100 chu kỳ (REQ-01), dùng tối đa ba khối DSP, tức một bộ nhân $32\times32$ (REQ-03), và kết quả khớp
+từng bit với Golden Model (REQ-02). Kiến trúc được chốt bằng một mô hình chu kỳ viết bằng Python
+(\texttt{model/pid\_arch.py}) trước khi viết RTL, nên mọi lựa chọn dưới đây đều có số đo đi kèm.
 
 \section{Datapath}
-Một bộ nhân $32\times32$ có dấu dùng chung (pipeline 2 tầng: tích 64 bit ở khối DSP, rồi làm tròn
-$+2^{sh-1}$, dịch số học $sh\in\{16,31\}$ và bão hòa), một ALU cộng/trừ bão hòa và một khối so sánh/kẹp.
-Thanh ghi làm việc giữ đúng 12 giá trị trung gian của Golden Model để so trực tiếp với trace.
+Datapath gồm một bộ nhân $32\times32$ có dấu dùng chung (pipeline 2 tầng: tích 64 bit ở khối DSP, rồi làm tròn
+$+2^{sh-1}$, dịch số học $sh\in\{16,31\}$ và bão hòa), một ALU cộng/trừ bão hòa và một khối so sánh/kẹp
+(Hình~\ref{fig:w4-datapath}). Mười hai thanh ghi làm việc giữ đúng 12 giá trị trung gian của Golden Model
+($e, \Delta y, P, t_i, t_{da}, t_{db}, D, I_c, pd, v, I_{new}, u$), nhờ đó testbench so được từng giá trị trung gian
+với trace của mô hình chứ không chỉ đầu ra.
+
+Register file ba kênh (khoảng 1\,540 bit) và thanh ghi làm việc (khoảng 550 bit) dùng flip-flop thay vì khối M10K:
+mux toán hạng cần đọc nhiều thanh ghi trong cùng chu kỳ, trong khi M10K chỉ có một đến hai cổng đọc và đọc có
+thanh ghi sẽ thêm một chu kỳ cho mỗi phép toán (D18). Chi phí đo được sau tổng hợp là khoảng 2\,230 register
+(Bảng~\ref{tab:w7-synth}).
 \begin{figure}[ht]
   \centering
   \includegraphics[width=\linewidth]{w4_datapath.png}
   \caption{Datapath PID Engine}
   \label{fig:w4-datapath}
 \end{figure}
-TODO (Tuần 5--7): kết quả tổng hợp \texttt{q\_mul}, số khối DSP, fmax.
+
+\section{Bộ nhân \texttt{q\_mul} và cộng bão hòa}
+\texttt{q\_mul} nhận hai toán hạng 32 bit và lượng dịch $sh$ (16 cho hệ số Q16.16, 31 cho $K_i T_s$ và $a_d$ ở
+Q1.31). Tầng 1 tính tích 64 bit trên khối DSP; tầng 2 cộng $2^{sh-1}$ (làm tròn half-up, D4), dịch số học và bão hòa
+về 32 bit. Cờ tràn được phát hiện trực tiếp trên tích 64 bit: các bit $[63:47]$ của $p + 2^{15}$ khi $sh=16$, các
+bit $[63:62]$ khi $sh=31$ không đồng nhất nghĩa là kết quả vượt dải. Luật này được chứng minh trùng với cờ tràn
+của Golden Model trên 40\,000 cặp ngẫu nhiên và 169 cặp biên cho mỗi giá trị $sh$ (D5).
+
+\texttt{sat\_addsub} cộng/trừ 32 bit có dấu với bão hòa và cờ OVF; \texttt{clamp\_cmp} thực hiện so sánh có dấu cho
+điều kiện đóng băng tích phân và kẹp $I$, $u$ vào khoảng cấu hình. Tổng hợp riêng \texttt{q\_mul} trên Cyclone~V cho
+189 ALM, 179 register, 3 khối DSP và fmax 120~MHz ở mô hình Slow 85~°C, gấp hơn hai lần tần số hệ thống 50~MHz.
+Kiểm thử đơn vị ba khối này dùng hơn 360\,000 vector sinh từ Golden Model, không có sai khác (Bảng~\ref{tab:w5-unit}).
 
 \section{FSM điều khiển}
+FSM phát lệnh theo một lịch cố định 12 chu kỳ cho mỗi kênh (Bảng~\ref{tab:w4-schedule}, Hình~\ref{fig:w4-schedule}),
+sinh tự động bằng list scheduling trên đồ thị phụ thuộc của thứ tự phép toán a--d với ràng buộc một MUL, một ALU,
+một CMP. Bốn phép nhân phát ở các chu kỳ đầu; các phép cộng nối tiếp khi kết quả nhân sẵn sàng. Ba kênh chạy tuần
+tự nên một lần tính tốn đúng \textbf{36 chu kỳ}, không phụ thuộc dữ liệu.
+
+Đường găng của một kênh là chuỗi cộng/so sánh $D \rightarrow pd \rightarrow v \rightarrow \text{frz} \rightarrow
+I_{new} \rightarrow u_{sum} \rightarrow u$, không phải bộ nhân. Vì vậy bộ nhân được chia hai tầng để dễ đạt timing,
+chỉ tốn thêm một chu kỳ mỗi kênh so với bộ nhân tổ hợp (D16). Đầu ra của \texttt{q\_mul} chỉ hợp lệ đúng một chu kỳ;
+hai kết quả nhân được ALU dùng ngay ở chu kỳ s4 và s5 qua đường bypass, các kết quả còn lại được chốt vào thanh ghi
+làm việc theo nhãn (D19). Một kiểm tra tĩnh so tập (chu kỳ, toán hạng) dùng bypass trong RTL với tập suy ra từ lịch
+của mô hình.
 \input{tables/w4_schedule}
 \begin{figure}[ht]
   \centering
@@ -22,12 +57,20 @@ TODO (Tuần 5--7): kết quả tổng hợp \texttt{q\_mul}, số khối DSP, f
   \caption{Lịch FSM ba kênh với một bộ nhân dùng chung}
   \label{fig:w4-schedule}
 \end{figure}
-TODO: giải thích đường găng (D16).
 
-\section{Bộ nhân \texttt{q\_mul} và cộng bão hòa}
-TODO (Tuần 5).
+\section{Register map và ngữ nghĩa MMIO}
+Cửa sổ 256 byte tại \texttt{0x0002\_0000} gồm khối chung (CTRL, STATUS, CYCLE\_LAST, ID) và 16 thanh ghi cho mỗi kênh
+tại $\texttt{0x40}\cdot(k+1)$ (Bảng~\ref{tab:regmap-global} và~\ref{tab:regmap-ch}). Register map được khai báo
+một lần trong \texttt{model/regmap.py}, từ đó sinh tài liệu, header C cho firmware, header Verilog cho RTL và bảng
+LaTeX trong báo cáo, nên bốn nơi này không thể lệch nhau (D14).
 
-\section{Register map}
+Ngữ nghĩa MMIO được chọn để không bao giờ dừng pipeline của CPU (D15): \texttt{ready} luôn bằng 1, dữ liệu đọc có
+thanh ghi như DMEM. Một lệnh ghi khi engine đang tính (BUSY) bị bỏ và bật cờ dính WERR. Nhờ vậy datapath đọc thẳng
+SP, MEAS và cấu hình từ register file trong lúc tính mà không cần chốt đầu vào. Lệnh START khi có kênh lỗi cấu hình
+(OUT\_MIN $>$ OUT\_MAX hoặc I\_MIN $>$ I\_MAX) bị từ chối toàn bộ, kèm cờ START\_ERR. SOFT\_RST và START trong cùng một lần
+ghi thì reset trước rồi mới tính. Ghi I\_STATE là preset tích phân (bumpless) và chỉ đổi $I$. Phương án bị loại là hạ
+\texttt{ready} để giữ lệnh ghi đến khi tính xong: đơn giản hơn cho firmware nhưng khóa CPU tới 36 chu kỳ, đi ngược
+mục tiêu giải phóng CPU.
 \input{tables/regmap_global}
 \input{tables/regmap_channel}
 \begin{figure}[ht]
@@ -38,5 +81,10 @@ TODO (Tuần 5).
 \end{figure}
 
 \section{Đa chu kỳ so với song song}
+Bảng~\ref{tab:w4-arch} so các vi kiến trúc bằng cùng mô hình lập lịch. Tăng số bộ nhân từ 1 lên 4 chỉ bớt một chu kỳ
+mỗi kênh, vì đường găng nằm ở chuỗi cộng/so sánh. Tính song song cả ba kênh rút từ 36 xuống 11 chu kỳ, tức 0.5~µs
+trong một chu kỳ điều khiển 1~ms, nhưng cần 12 bộ nhân, vi phạm REQ-03. Phương án gối kênh (bắt đầu kênh sau khi kênh
+trước còn đang cộng) đạt 25 chu kỳ với cùng một bộ nhân, nhưng cần thanh ghi làm việc riêng cho từng kênh và FSM phức
+tạp hơn. Mô hình đã chứng minh phương án này khớp bit, nên nó được giữ làm phương án dự phòng (D17). Với 36 chu kỳ,
+REQ-01 đã có biên gần ba lần, nên kiến trúc tuần tự một bộ nhân được chọn.
 \input{tables/w4_arch}
-TODO: lập luận D17.

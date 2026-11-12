@@ -3,7 +3,7 @@ PY ?= python3
 
 .PHONY: w6 pidsim mutate w7sim w7fw w7synth w8 test w1 tune sweep w2 w3 w4 regmap vectors hosttest \
         fw fw_install sim sim_fw bench bench32k baseline fw_restore \
-        hil_golden hil_fw_sim hil_sim hil_fw_board
+        hil_golden hil_fw_sim hil_sim hil_fw_board board_build board_compare ledtest_sim w11 w11_sim report_tables
 
 # Firmware/simulation targets. On Windows they need riscv-none-elf-gcc, vsim and
 # the Unix tools of Git for Windows (cp, rm, sh) on PATH, e.g.
@@ -124,3 +124,35 @@ hil_sim: hil_fw_sim
 
 hil_fw_board:
 	$(MAKE) -C sw -B SRCS_C=hil_fw.c
+
+# Week 10: board (docs/board_runbook.md). board_build compiles the three FPGA images ahead of time
+# (fpga/output_files/pid_uav_soc_{hil,f7,bench}.sof); programming and runs are in the runbook.
+board_build:
+	$(PY) fpga/board.py build all
+
+board_compare:
+	$(PY) model/w10_board_compare.py
+
+# Week 10 without UART: sw/ledtest.c (LEDR shows the results, D25). ledtest_sim runs it on the RTL SoC and checks the
+# "LEDTEST,..." UART line against the expected values; `make fw_restore` afterwards. Board image: fpga/board.py build ledtest.
+ledtest_sim:
+	$(MAKE) -C sw -B SRCS_C=ledtest.c
+	$(PY) -c "import shutil; shutil.copy('sw/build/firmware.hex', 'tb/firmware.hex')"
+	cd tb && vsim -c -do "set PID 1; set FW 1; set CYC 2000000; do run_tb.do"
+	$(PY) model/w10_ledtest.py --log tb/transcript
+
+# Week 11: extended verification (D24) and report tables.
+#   w11      Golden: E4 (CFG_LIVE gain scheduling), E5 (30 s soak), HIL on the 81 sweep plants, figures, report tables
+#   w11_sim  RTL (needs hil_fw_sim firmware in tb/): E4 and three corner plants of the sweep
+w11:
+	$(PY) hil/hil_host.py --backend golden --scenario E4 E5 --summary w11_hil_golden
+	$(PY) hil/sweep_hil.py --backend golden
+	$(PY) model/w11_figures.py
+	$(PY) report/scripts/make_tables.py
+
+w11_sim: hil_fw_sim
+	$(PY) hil/hil_host.py --backend sim --scenario E4 --summary w11_hil_sim
+	$(PY) hil/sweep_hil.py --backend sim --plants 1 14 27
+
+report_tables:
+	$(PY) report/scripts/make_tables.py

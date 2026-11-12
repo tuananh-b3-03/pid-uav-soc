@@ -1,0 +1,20 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{HIL vòng kín trên RTL SoC (ModelSim, phát lại lock-step, so từng khung với Golden)}
+\label{tab:w9-hil}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrp{7cm}}
+\toprule
+Kịch bản & Nội dung & Bước & Mismatch & CYC & Kết quả điều khiển \\
+\midrule
+E1 & Step 3 trục + nhiễu tải, nhiễu gyro & 800 & 0 & 91.0 & roll rise 35 ms, OS 4.5 \%, settle 49 ms; pitch rise 33 ms, OS 4.4 \%, settle 48 ms; yaw rise 52 ms, OS 5.4 \%, settle 206 ms \\
+E2a & Bão hòa kéo dài, AW\_EN = 1 & 2500 & 0 & 91.0 & thoát bão hòa 193 ms, vọt lố 0.0 \% \\
+E2b & Bão hòa kéo dài, AW\_EN = 0 & 2500 & 0 & 91.0 & thoát bão hòa 202 ms, vọt lố 17.3 \% \\
+E3a & Setpoint nhảy bậc, D\_SRC = 1 & 300 & 0 & 91.0 & roll: u tại bước setpoint 260.5, SAT 0 \\
+E3b & Setpoint nhảy bậc, D\_SRC = 0 & 300 & 0 & 91.0 & roll: u tại bước setpoint 500.0, SAT 1 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
