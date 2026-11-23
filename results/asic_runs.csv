@@ -1,0 +1,2 @@
+label,run,cell_area_um2,die_bbox,cells,stdcells,setup_ws_ns,setup_tns_ns,hold_ws_ns,power_W,drc,magic_drc,lvs_err,antenna_nets,slew_viol,cap_viol
+P0_baseline_50MHz,p0_baseline,196651,0.0 0.0 637.215 647.935,24612,24612,-5.8528419323254655,-1505.640895465949,0.1071971430852144,0.013032796792685986,0,0,0,127,1309,175
