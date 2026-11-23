@@ -1,6 +1,6 @@
 # SPEC P1b — RTL PID v1.1: `pid_core.v` + `pid_mmio.v`
 
-Tác giả: Opus (Architect). Người thực thi: Antigravity CLI (`agy`). Ngày: 2026-11-24. Lần thử: 1/3.
+Tác giả: Opus (Architect). Người thực thi: Antigravity CLI (`agy`). Ngày: 2026-11-24. Lần thử: 2/3.
 Đã khóa (commit trên nhánh chính, KHÔNG sửa): Golden v1.1 `model/pid_fixed.py` (đọc docstring đầu file), register map
 v1.1 `model/regmap.py` → `rtl/pid/pid_regs.vh` (sinh sẵn, dùng macro của nó), `docs/regmap.md` (ngữ nghĩa từng thanh
 ghi/bit, ĐỌC KỸ), mô hình chu kỳ `model/pid_arch.py` (chuẩn cho hành vi MMIO từng chu kỳ: shadow, COMMIT, PEND, bank),
@@ -74,4 +74,13 @@ dùng trong kết nối cổng (lỗi vlog-2388 nếu dùng trước khai báo).
 5. KHÔNG chạy Quartus, KHÔNG chạy OpenLane.
 
 ## Phản hồi lỗi cũ
-(trống)
+### Lần 1 (2026-11-24, Opus duyệt) — chức năng ĐẠT, chỉ còn lint
+Sau khi Opus sửa 5 lỗi testbench (4 do bạn chỉ ra — cảm ơn, phân tích đúng): `run_pid` PASS (F4 37 713, F5 2 400,
+F4x 25 401, 7 mask, 15 ca MMIO: 0 lỗi), `run_unit` 3/3, pytest 96 passed. KHÔNG đổi hành vi nữa.
+Việc lần 2 (CHỈ dọn lint, không đổi chức năng): `bash scripts/fast_regress.sh --strict pid_core.v,pid_mmio.v` FAIL vì
+WIDTHEXPAND trong pid_core.v / pid_mmio.v:
+- `pid_core.v:129–142`, `pid_mmio.v:255–258`: `({x, 4'd0} + \`PID_CW_*) * 32` — cộng 6 bit với hằng 4 bit; viết chỉ số
+  đúng độ rộng (ví dụ `{x, 4'd0} + {2'b00, \`PID_CW_KP}` hoặc localparam integer) — giá trị chỉ số không được đổi.
+- `pid_mmio.v:180, 236`: `gword` (4 bit) == `\`PID_W_*` (6 bit) — so sánh cùng độ rộng.
+- Mọi cảnh báo strict khác trong 2 file (trừ UNUSED*, DECLFILENAME, GENUNNAMED, PINCONNECTEMPTY).
+Nghiệm thu lần 2: mục 5 đầy đủ; `fast_regress --strict` phải `[PASS] fast_regress`, và `run_pid` vẫn PASS y như trên.
