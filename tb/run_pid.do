@@ -7,6 +7,7 @@
 #  python model/parse_pid_log.py tb/transcript
 # ==============================================================================
 if {![info exists LIB]} { set LIB work }
+if {![info exists CPC]} { set CPC 14 }   ;# P2 variants: cycles per channel expected by tb_pid_core
 if {[file exists $LIB]} { vdel -lib $LIB -all }
 vlib $LIB
 
@@ -20,7 +21,7 @@ vlog -work $LIB -incr +incdir+../rtl/pid \
     tb_pid_core.v
 
 foreach tb {tb_pid_mmio tb_pid_core} {
-    vsim -c -onfinish stop $LIB.$tb
+    vsim -c -onfinish stop $LIB.$tb +cpc=$CPC
     run -all
     quit -sim
 }

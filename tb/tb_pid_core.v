@@ -21,6 +21,9 @@
 module tb_pid_core;
 
     localparam NMAX = 13000;
+    // P2: cycles per channel of the RTL under test (+cpc=<n>, default = locked v1.1 schedule)
+    integer cpc;
+    initial if (!$value$plusargs("cpc=%d", cpc)) cpc = 14;
     localparam NX_STEPS = 8467;
     localparam NXMAX = 10000;
     reg [31:0] vcfg [0:NMAX*10-1];
@@ -288,7 +291,7 @@ module tb_pid_core;
             bwr(8'h00, 32'h7772);                       // SOFT_RST all, defaults
             for (j = 0; j < n; j = j + 1) begin
                 vi[0] = j; vi[1] = j; vi[2] = j;
-                run_step(3'b001 << k, 14);
+                run_step(3'b001 << k, cpc);
             end
         end
         n_f4 = steps;
@@ -302,7 +305,7 @@ module tb_pid_core;
             vi[0] = sec_roll + j;
             vi[1] = vsec[2] + j;
             vi[2] = vsec[3] + j;
-            run_step(3'b111, 42);
+            run_step(3'b111, 3 * cpc);
         end
         n_f5 = sec_len * 3;
         $display("F5 closed loop done: %0d channel-steps, mismatches out=%0d flags=%0d cyc=%0d",
@@ -317,7 +320,7 @@ module tb_pid_core;
             vi[0] = 20; vi[1] = 21; vi[2] = 22;
             pc = (m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1);
             // steps 20..22 have cfg flags of their own; only the cycle count and untouched channels matter here
-            run_step(m[2:0], 14 * pc);
+            run_step(m[2:0], cpc * pc);
             for (k = 0; k < 3; k = k + 1) if (!m[k]) begin
                 brd(caddr(k, 10), tmp);
                 if (tmp !== ref_out[k]) err_mask = err_mask + 1;
@@ -336,7 +339,7 @@ module tb_pid_core;
             bwr(8'h00, 32'h7772);
             for (j = 0; j < NX_STEPS; j = j + 1) begin
                 vi[k] = j;
-                run_step_x(k, 14);
+                run_step_x(k, cpc);
             end
         end
         $display("F4x done: %0d channel-steps, mismatches out=%0d flags=%0d cyc=%0d",
