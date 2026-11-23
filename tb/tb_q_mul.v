@@ -22,7 +22,8 @@ module tb_q_mul;
     localparam MAXW  = 1_100_000;          // >= 1 + 5*N
     localparam MAXN  = 220_000;
     localparam TAG_W = 18;                 // vector index travels as the tag
-    localparam LAT   = 2;
+    integer LAT;                               // +lat=<n> (P2: 3-stage q_mul), default 2
+    initial if (!$value$plusargs("lat=%d", LAT)) LAT = 2;
 
     reg [31:0] mem  [0:MAXW-1];
     reg [31:0] icyc [0:MAXN-1];            // issue cycle of each vector

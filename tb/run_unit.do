@@ -6,6 +6,7 @@
 #  python model/parse_unit_log.py tb/transcript
 # ==============================================================================
 if {![info exists LIB]} { set LIB work }
+if {![info exists QLAT]} { set QLAT 2 }   ;# P2: q_mul latency expected by tb_q_mul
 if {[file exists $LIB]} { vdel -lib $LIB -all }
 vlib $LIB
 
@@ -18,7 +19,7 @@ vlog -work $LIB -incr \
     tb_clamp_cmp.v
 
 foreach tb {tb_q_mul tb_sat_add tb_clamp_cmp} {
-    vsim -c -onfinish stop $LIB.$tb
+    vsim -c -onfinish stop $LIB.$tb +lat=$QLAT
     run -all
     quit -sim
 }
