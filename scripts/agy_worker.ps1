@@ -103,7 +103,7 @@ $settings = @{
             "command(cd)",
             "command(wsl.exe -d Ubuntu -- verilator --lint-only)",
             "command(regex:(cd [^;&|<>]+\s*(;|&&)\s*)?wsl(\.exe)? -d Ubuntu -- verilator --lint-only [^;&|<>]*(\s*2>&1)?)",
-            "command(regex:(cd [^;&|<>]+\s*(;|&&)\s*)?vsim -c -do .set LIB w_ag; do run_[A-Za-z0-9_]+\.do.(\s*2>&1)?)",
+            "command(regex:(cd [^;&|<>]+\s*(;|&&)\s*)?vsim -c -do .set LIB w_ag[0-9]?; (set [A-Z]+ [0-9]+; )*do run_[A-Za-z0-9_]+\.do.(\s*2>&1)?)",
             "command(regex:(cd [^;&|<>]+\s*(;|&&)\s*)?bash scripts/fast_regress\.sh[^;&|<>]*(\s*2>&1)?)",
             "command(git status)", "command(git diff)", "command(git log)",
             # read-only inspection (agy otherwise stops when one is soft-denied)
@@ -153,7 +153,7 @@ Hard rules (a violation fails the task even if the tests pass):
    Fix every other lint warning in the code.
 4. Run only the acceptance commands of the spec (section "Nghiem thu"), EXACTLY as written (no redirection such as
    2>&1, no pipes, no full tool paths); set the working directory through the tool's directory parameter or a single
-   "cd <dir> ;" prefix. Questa always with LIB w_ag. Never run Quartus. Do not commit, push,
+   "cd <dir> ;" prefix. Questa always with the LIB given in the spec (w_ag or w_ag2). Never run Quartus. Do not commit, push,
    reset, checkout or delete anything; the architect reviews your uncommitted diff.
 5. Loop: implement -> run the acceptance commands -> fix -> rerun, until all pass (at most 6 rounds).
 6. Finally write .ai_workspace/worker_report.md as described in the spec (files, structure, every command run with
