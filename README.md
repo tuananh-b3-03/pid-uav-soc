@@ -78,7 +78,7 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `fpga/board.py`, `hil/uart_tool.py`, `model/w10_board_compare.py`, `docs/board_runbook.md` | Board: build sẵn 3 ảnh (hil, f7, bench), nạp JTAG, kiểm UART, so board với mô phỏng (D23) | B1–B5 đạt trên board (D26): HIL 37 400 bước 0 mismatch, F7 và SW baseline trùng ModelSim |
 | `sw/ledtest.c`, `model/w10_ledtest.py` | Kiểm board không cần UART: ảnh `ledtest` hiển thị ID, chu kỳ, số lỗi trên LEDR; `make ledtest_sim` kiểm trên RTL (D25) | Đạt trên ModelSim và board (UART), D25–D26 |
 | `hil/sweep_hil.py`, `hil/scenarios/E4*`, `E5*`, `model/w11_figures.py` | Kiểm chứng mở rộng: CFG_LIVE (gain scheduling), bay 30 s, HIL trên 81 plant (`make w11`, `make w11_sim`) (D24) | Xong: RTL E4 1 000 bước 0 mismatch, HIL RTL 9 lần + board 81 plant 0 mismatch (`results/w11_*.csv`) |
-| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/`; `\cho{}` (màu cam) đánh dấu mục chờ số liệu RTL/board | Xong: Ch.1–7, không còn `\cho{}` |
+| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/`; `\cho{}` (màu cam) đánh dấu mục chờ số liệu RTL/board | Ch.4–6 xong; Ch.1–3, 7 còn `TODO` (khung có, chưa viết nội dung) |
 
 ## Hệ thống làm việc (Opus + worker, theo `uav-soc-enhanced`)
 

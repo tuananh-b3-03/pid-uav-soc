@@ -6,6 +6,6 @@ HIL 37 400 bước 0 mismatch trên board (D26), kiểm chứng mở rộng E4/E
 Tuần 11–12 cũng đã xong (theo results/, README chưa cập nhật):
   - RTL E4: 1 000 bước, 0 mismatch (w11_hil_sim.csv); HIL nhiều plant trên RTL 9 lần, 0 mismatch (w11_sweep_hil_sim.csv);
     HIL 81 plant trên board, 0 mismatch (w11_sweep_hil_fpga.csv).
-  - Báo cáo Ch.1–7 đầy đủ, không còn \cho{}.
+  - Báo cáo: Ch.4–6 xong, không còn \cho{}; Ch.1–3 và Ch.7 còn ~20 dòng TODO.
 
   - 2026-11-23 harness: CLAUDE.md, scripts/ (agy_worker, ask_gemini, fast_regress, questa_suite, signoff, hook), skill, .ai_workspace/spec_TEMPLATE.md.
