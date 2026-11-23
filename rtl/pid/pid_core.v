@@ -47,6 +47,7 @@ module pid_core (
     input  wire [2:0]    aw_en,          // per-channel anti-windup enable
     input  wire [2:0]    d_src,          // per-channel D source (1 = measurement)
     input  wire [2:0]    first,          // per-channel FIRST flag (no calculation since SOFT_RST)
+    input  wire [2:0]    srst,           // channels cleared by SOFT_RST at this edge (valid with start)
     input  wire [1535:0] ch_regs,        // 3 channels x 16 words x 32 bit, word = {ch, idx}
 
     output reg           busy,
@@ -111,20 +112,33 @@ module pid_core (
     //--------------------------------------------------------------------------
     // Operands of the current channel (flat bus -> named words)
     //--------------------------------------------------------------------------
-    wire signed [31:0] r_kp    = ch_regs[({ch, 4'd0} + `PID_CW_KP)      * 32 +: 32];
-    wire signed [31:0] r_kits  = ch_regs[({ch, 4'd0} + `PID_CW_KI_TS)   * 32 +: 32];
-    wire signed [31:0] r_kda   = ch_regs[({ch, 4'd0} + `PID_CW_KD_A)    * 32 +: 32];
-    wire signed [31:0] r_kdb   = ch_regs[({ch, 4'd0} + `PID_CW_KD_B)    * 32 +: 32];
-    wire signed [31:0] r_omax  = ch_regs[({ch, 4'd0} + `PID_CW_OUT_MAX) * 32 +: 32];
-    wire signed [31:0] r_omin  = ch_regs[({ch, 4'd0} + `PID_CW_OUT_MIN) * 32 +: 32];
-    wire signed [31:0] r_imax  = ch_regs[({ch, 4'd0} + `PID_CW_I_MAX)   * 32 +: 32];
-    wire signed [31:0] r_imin  = ch_regs[({ch, 4'd0} + `PID_CW_I_MIN)   * 32 +: 32];
-    wire signed [31:0] r_sp    = ch_regs[({ch, 4'd0} + `PID_CW_SP)      * 32 +: 32];
-    wire signed [31:0] r_meas  = ch_regs[({ch, 4'd0} + `PID_CW_MEAS)    * 32 +: 32];
-    wire signed [31:0] r_i     = ch_regs[({ch, 4'd0} + `PID_CW_I_STATE) * 32 +: 32];
-    wire signed [31:0] r_d     = ch_regs[({ch, 4'd0} + `PID_CW_D_STATE) * 32 +: 32];
-    wire signed [31:0] r_yprev = ch_regs[({ch, 4'd0} + `PID_CW_Y_PREV)  * 32 +: 32];
-    wire signed [31:0] r_eprev = ch_regs[({ch, 4'd0} + `PID_CW_E_PREV)  * 32 +: 32];
+    // Operand pre-fetch (P2): the 14 words of the channel about to run are registered at the edge that
+    // starts it (START for the first channel, the last step of the previous channel otherwise), so the
+    // 1536-bit channel mux feeds only these registers and is off the MUL/ALU paths. No extra cycle: the bus
+    // cannot write while BUSY (D15) and a channel's own words are only written by its commit, after use.
+    wire       pf_load = start | (busy && (s == S_LAST) && has_nxt);
+    wire [1:0] pf_ch   = start ? first_ch : nxt;
+    wire       pf_clr  = start & srst[pf_ch];      // SOFT_RST + START in one write: state words read as 0
+    reg signed [31:0] r_kp, r_kits, r_kda, r_kdb, r_omax, r_omin, r_imax, r_imin,
+                      r_sp, r_meas, r_i, r_d, r_yprev, r_eprev;      // no reset: loaded before first use
+    always @(posedge clk) begin
+        if (pf_load) begin
+            r_kp    <= ch_regs[({pf_ch, 4'd0} + `PID_CW_KP)      * 32 +: 32];
+            r_kits  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_KI_TS)   * 32 +: 32];
+            r_kda   <= ch_regs[({pf_ch, 4'd0} + `PID_CW_KD_A)    * 32 +: 32];
+            r_kdb   <= ch_regs[({pf_ch, 4'd0} + `PID_CW_KD_B)    * 32 +: 32];
+            r_omax  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_OUT_MAX) * 32 +: 32];
+            r_omin  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_OUT_MIN) * 32 +: 32];
+            r_imax  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_I_MAX)   * 32 +: 32];
+            r_imin  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_I_MIN)   * 32 +: 32];
+            r_sp    <= ch_regs[({pf_ch, 4'd0} + `PID_CW_SP)      * 32 +: 32];
+            r_meas  <= ch_regs[({pf_ch, 4'd0} + `PID_CW_MEAS)    * 32 +: 32];
+            r_i     <= pf_clr ? 32'sd0 : ch_regs[({pf_ch, 4'd0} + `PID_CW_I_STATE) * 32 +: 32];
+            r_d     <= pf_clr ? 32'sd0 : ch_regs[({pf_ch, 4'd0} + `PID_CW_D_STATE) * 32 +: 32];
+            r_yprev <= pf_clr ? 32'sd0 : ch_regs[({pf_ch, 4'd0} + `PID_CW_Y_PREV)  * 32 +: 32];
+            r_eprev <= pf_clr ? 32'sd0 : ch_regs[({pf_ch, 4'd0} + `PID_CW_E_PREV)  * 32 +: 32];
+        end
+    end
 
     wire aw_k    = aw_en[ch];
     wire dsrc_k  = d_src[ch];

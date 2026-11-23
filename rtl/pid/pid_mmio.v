@@ -72,6 +72,7 @@ module pid_mmio (
 
     reg         core_start;
     reg  [2:0]  core_en;
+    wire [2:0]  core_srst;      // channels cleared by SOFT_RST at this edge (operand pre-fetch, P2)
 
     pid_core u_core (
         .clk       (clk),
@@ -81,6 +82,7 @@ module pid_mmio (
         .aw_en     (aw_en),
         .d_src     (d_src),
         .first     (first),
+        .srst      (core_srst),
         .ch_regs   (ch_regs),
         .busy      (busy),
         .last_cycle(last_cycle),
@@ -141,6 +143,7 @@ module pid_mmio (
     wire w_ctrl   = wr & ~busy & in_global & (gword == `PID_W_CTRL);
     wire act_start = w_ctrl & wstrb[0] & wdata[`PID_CTRL_START];
     wire act_rst   = w_ctrl & wstrb[0] & wdata[`PID_CTRL_SOFT_RST];
+    assign core_srst = act_rst ? en_new : 3'b000;
 
     wire [2:0] cfg_err_en = cfg_err & en_new;
 
