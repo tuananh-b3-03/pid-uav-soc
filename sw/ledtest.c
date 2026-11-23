@@ -23,8 +23,8 @@
  *   Mục SW[3:0] (16 bit; kỳ vọng ModelSim / board):
  *      0  ID[15:0]                 0x4410
  *      1  ID[31:16]                0x5049
- *      2  CYCLE_LAST 3 kênh        36
- *      3  CYCLE_LAST 1 kênh        12
+ *      2  CYCLE_LAST 3 kênh        42 (3·PID_CYC_PER_CH)
+ *      3  CYCLE_LAST 1 kênh        14 (PID_CYC_PER_CH)
  *      4  HW3 nhỏ nhất (chu kỳ)    69   (REQ-05)
  *      5  HW3 lớn nhất             69
  *      6  HW1 nhỏ nhất             26
@@ -106,7 +106,7 @@ static void measure(void)
             for (int ch = 0; ch < 3; ch++)
                 if (u[ch] != pu[ch]) err3++;
             cyc3 = PID_CYCLE_LAST;
-            if (cyc3 != 36u) cyc_bad++;
+            if (cyc3 != 3u * PID_CYC_PER_CH) cyc_bad++;
         }
 
         /* HW1: kênh roll */
@@ -123,7 +123,7 @@ static void measure(void)
             status_err += check_status(st);
             if (u1 != pu[0]) err1++;
             cyc1 = PID_CYCLE_LAST;
-            if (cyc1 != 12u) cyc_bad++;
+            if (cyc1 != PID_CYC_PER_CH) cyc_bad++;
         }
     } else {
         hw3_min = 0u; hw1_min = 0u;

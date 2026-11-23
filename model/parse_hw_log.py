@@ -15,6 +15,7 @@ Thoát mã 1 nếu F7 không đạt (self-check, STATUS, CYCLE_LAST) hoặc thi�
 from __future__ import annotations
 
 import sys as _sys
+import regmap as RM  # noqa: E402
 for _s in (_sys.stdout, _sys.stderr):
     try:
         _s.reconfigure(encoding="utf-8", errors="replace")
@@ -150,9 +151,9 @@ def main() -> int:
     hw3 = rows["HW3"]
     req05 = load_pct(hw3["max"])
     f7_ok = verdict == "PASS" and all(rows[n]["err"] == 0 for n in NAMES) and kv.get("status_err", 1) == 0 \
-        and kv.get("cycle_last_bad", 1) == 0 and kv.get("cycle_last_3ch") == 36 and kv.get("cycle_last_1ch") == 12 \
+        and kv.get("cycle_last_bad", 1) == 0 and kv.get("cycle_last_3ch") == 3 * RM.CYC_PER_CH and kv.get("cycle_last_1ch") == RM.CYC_PER_CH \
         and all(rows[n]["n"] == 64 for n in NAMES)
-    print(f"\nF7 (64 bước × 3 kênh, bit-exact, STATUS sạch, CYCLE_LAST 36/12): {'ĐẠT' if f7_ok else 'KHÔNG ĐẠT'}")
+    print(f"\nF7 (64 bước × 3 kênh, bit-exact, STATUS sạch, CYCLE_LAST {3 * RM.CYC_PER_CH}/{RM.CYC_PER_CH}): {'ĐẠT' if f7_ok else 'KHÔNG ĐẠT'}")
     print(f"REQ-05 CPU load @ 1 kHz (HW3 max {hw3['max']} chu kỳ / {int(BUDGET)}): {req05:.3f} % "
           f"{'≤' if req05 <= REQ05_PCT else '>'} {REQ05_PCT} % → {'ĐẠT' if req05 <= REQ05_PCT else 'KHÔNG ĐẠT'}")
     print(f"→ results/{pre}_hw_loop.csv" + (f", results/{pre}_speedup.csv (baseline {sw_path.name})" if sp_rows else ""))
@@ -209,7 +210,7 @@ def plot(rows: dict, sp_rows: list[dict], kv: dict, pre: str = "w8") -> None:
     ax2.barh(list(y), [p[1] for p in parts], color=c_hw, height=0.55, zorder=2)
     for i, (_, v) in enumerate(parts):
         ax2.annotate(f"{v}", (v, i), xytext=(4, 0), textcoords="offset points", va="center", fontsize=8, color=ink)
-    cl = kv.get("cycle_last_3ch", 36)
+    cl = kv.get("cycle_last_3ch", 3 * RM.CYC_PER_CH)
     ax2.axvline(cl, color=muted, linestyle="--", linewidth=1, zorder=1)
     ax2.set_yticks(list(y))
     ax2.set_yticklabels([p[0] for p in parts], fontsize=8, color=ink)

@@ -10,6 +10,7 @@
 #define PID_BASE_ADDR        0x00020000u
 #define PID_CH_STRIDE        0x40u
 #define PID_ID_VALUE         0x50494411u
+#define PID_CYC_PER_CH       14u     /* CYCLE_LAST = PID_CYC_PER_CH x số kênh bật */
 
 /* Offset khối chung */
 #define PID_OFF_CTRL             0x00u

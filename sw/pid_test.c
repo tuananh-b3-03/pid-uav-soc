@@ -90,7 +90,7 @@ static void run_hw3(uint32_t ovh)
         for (int ch = 0; ch < 3; ch++)
             if (u[ch] != pu[ch]) res[R_HW3].err++;
         cyc3_last = PID_CYCLE_LAST;
-        if (cyc3_last != 36u) cyc3_bad++;
+        if (cyc3_last != 3u * PID_CYC_PER_CH) cyc3_bad++;
     }
 }
 
@@ -110,7 +110,7 @@ static void run_hw1(uint32_t ovh)
         check_status(st);
         if (u != pu[0]) res[R_HW1].err++;
         cyc1_last = PID_CYCLE_LAST;
-        if (cyc1_last != 12u) cyc1_bad++;
+        if (cyc1_last != PID_CYC_PER_CH) cyc1_bad++;
     }
 }
 

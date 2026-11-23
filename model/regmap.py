@@ -36,6 +36,7 @@ N_CH = 3
 CH_NAMES = ("ROLL", "PITCH", "YAW")
 CH_STRIDE = 0x40
 ID_VALUE = 0x5049_4411          # "PID" + phiên bản Golden 1.1 (0x11)
+CYC_PER_CH = 14                 # CYCLE_LAST mỗi kênh của lịch v1.1 (= span của model/pid_arch.py, test khóa)
 
 
 def ch_base(k: int) -> int:
@@ -289,7 +290,9 @@ def gen_c() -> str:
     L = ["/*", f" * pid_regs.h — {HDR}.", " * Register map PID Engine, xem docs/regmap.md.", " */",
          "#ifndef PID_REGS_H", "#define PID_REGS_H", "", "#include <stdint.h>", "",
          f"#define PID_BASE_ADDR        0x{PID_BASE:08X}u", f"#define PID_CH_STRIDE        0x{CH_STRIDE:02X}u",
-         f"#define PID_ID_VALUE         0x{ID_VALUE:08X}u", "", "/* Offset khối chung */"]
+         f"#define PID_ID_VALUE         0x{ID_VALUE:08X}u",
+         f"#define PID_CYC_PER_CH       {CYC_PER_CH}u     /* CYCLE_LAST = PID_CYC_PER_CH x số kênh bật */",
+         "", "/* Offset khối chung */"]
     for r in GLOBAL:
         L.append(f"#define PID_OFF_{r.name:<16} 0x{r.off:02X}u")
     L += ["", "/* Offset trong một kênh */"]

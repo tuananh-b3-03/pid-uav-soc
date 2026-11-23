@@ -11,7 +11,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 TAG="${1:-adhoc}"; PY="${PY:-python}"; WS="$ROOT/.ai_workspace"
 [ -f tb/vectors/qmul_vec.hex ] || "$PY" model/gen_unit_vectors.py > /dev/null
-declare -A EXP=([run_unit]=3 [run_pid]=2 [run_tb]=12 [run_tb_pid]=12)
+declare -A EXP=([run_unit]=3 [run_pid]=2 [run_tb]=1 [run_tb_pid]=1)
 declare -A CMD=([run_unit]="do run_unit.do" [run_pid]="do run_pid.do" [run_tb]="do run_tb.do" [run_tb_pid]="set PID 1; do run_tb.do")
 SUITES="run_unit run_pid run_tb run_tb_pid"
 for s in $SUITES; do

@@ -356,3 +356,9 @@ def test_ext_status_slw():
     assert e.read(RM.GL_REG["EXT_STATUS"]) & 1             # SLW set
     du = (e.read(RM.addr("OUT", 0)) - u0) & 0xFFFFFFFF
     assert du == to_q(0.5)                                 # exactly one slew step
+
+
+def test_regmap_cycles_match_schedule():
+    """regmap.CYC_PER_CH (firmware macro PID_CYC_PER_CH) = span of the locked v1.1 schedule."""
+    import regmap
+    assert PA.span(PA.CHOSEN, PA.list_schedule(PA.CHOSEN, (0,))) == regmap.CYC_PER_CH
