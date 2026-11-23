@@ -3,6 +3,7 @@
 # asic_flow.sh — OpenLane 2 (sky130A, dockerized) for one design under asic/<name>/ (OWNER: Opus).
 #   From Git Bash:  bash scripts/asic_flow.sh <name> [--tag <run_tag>] [--quick] [-- extra openlane args]
 #   e.g.            bash scripts/asic_flow.sh pid_engine --tag p0_baseline
+#     --config f    config file in asic/<name>/ (default config.json)
 #     --quick       stop after post-PnR STA (area + timing only, for P2 design-space runs)
 # Speed: the run happens on WSL ext4 (~/asic_runs/<name>), not on /mnt/d (9P is very slow for OpenLane's
 # many small files); only runs/<tag>/final + key reports are copied back to asic/<name>/runs/<tag>/.
@@ -12,11 +13,12 @@
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 NAME="${1:?usage: asic_flow.sh <name> [--tag t] [--quick] [-- args]}"; shift
-TAG="run_$(date +%Y%m%d_%H%M%S)"; EXTRA=""; QUICK=0
+TAG="run_$(date +%Y%m%d_%H%M%S)"; EXTRA=""; QUICK=0; CFG=config.json
 while [ $# -gt 0 ]; do
     case "$1" in
         --tag) TAG="$2"; shift 2 ;;
         --quick) QUICK=1; shift ;;
+        --config) CFG="$2"; shift 2 ;;
         --) shift; EXTRA="$*"; break ;;
         *) echo "unknown $1"; exit 2 ;;
     esac
@@ -35,7 +37,7 @@ W=~/asic_runs/$NAME
 mkdir -p \$W
 rsync -a --delete --exclude runs/ '$WROOT/asic/$NAME/' \$W/
 cd \$W
-openlane --dockerized --run-tag '$TAG' --overwrite $EXTRA config.json || rc=\$?
+openlane --dockerized --run-tag '$TAG' --overwrite $EXTRA $CFG || rc=\$?
 D='$WROOT/asic/$NAME/runs/$TAG'
 mkdir -p "\$D"
 cp -r runs/'$TAG'/final "\$D/" 2>/dev/null || true
