@@ -9,6 +9,7 @@ from pid_fixed import PidFixedCfg, PidFixedChannel, VERSION
 
 VEC = Path(__file__).resolve().parents[1] / "tb" / "vectors"
 CFG_W, IN_W, EXP_W = 10, 2, 5
+COMPAT = {"1.0": {"1.0"}, "1.1": {"1.0", "1.1"}}
 
 
 def _words(name):
@@ -22,7 +23,8 @@ def test_vectors_replay_matches_golden():
     assert len(inp) == n * IN_W and len(exp) == n * EXP_W and n >= 10000
     meta = dict(l.split()[:2] for l in (VEC / "vec_meta.txt").read_text(encoding="utf-8").splitlines()
                 if not l.startswith("section"))
-    assert meta["golden_version"] == VERSION, "vector sinh bởi phiên bản Golden khác"
+    # v1.1 = v1.0 khi mọi tính năng mở rộng tắt (PidExt mặc định): vector v1.0 vẫn phải khớp bit
+    assert meta["golden_version"] in COMPAT[VERSION], "vector sinh bởi phiên bản Golden không tương thích"
     ch = PidFixedChannel(PidFixedCfg(0, 0, 0, 0, 1, 0, 1, 0))
     for k in range(n):
         c, (r, y), e = cfg[k * CFG_W:(k + 1) * CFG_W], inp[k * IN_W:(k + 1) * IN_W], \
