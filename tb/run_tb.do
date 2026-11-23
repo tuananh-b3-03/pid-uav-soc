@@ -26,10 +26,11 @@ if {$PID} {
     set PID_SRC "../rtl/pid/q_mul.v ../rtl/pid/sat_addsub.v ../rtl/pid/clamp_cmp.v ../rtl/pid/pid_core.v ../rtl/pid/pid_mmio.v"
 }
 
-if {[file exists work]} { vdel -lib work -all }
-vlib work
+if {![info exists LIB]} { set LIB work }
+if {[file exists $LIB]} { vdel -lib $LIB -all }
+vlib $LIB
 
-eval vlog -work work +incdir+../rtl/core $PID_DEF $PID_SRC \
+eval vlog -work $LIB +incdir+../rtl/core $PID_DEF $PID_SRC \
     ../rtl/core/regfile.v \
     ../rtl/core/imm_gen.v \
     ../rtl/core/alu.v \
@@ -47,11 +48,11 @@ eval vlog -work work +incdir+../rtl/core $PID_DEF $PID_SRC \
     tb_soc.v
 
 if {$FW && $STIM ne ""} {
-    vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW work.tb_soc +firmware +cycles=$CYC +baud=$BAUD +uart_in=$STIM +uart_out=$UOUT
+    vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW $LIB.tb_soc +firmware +cycles=$CYC +baud=$BAUD +uart_in=$STIM +uart_out=$UOUT
 } elseif {$FW} {
-    vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW work.tb_soc +firmware +cycles=$CYC
+    vsim -c -onfinish stop -gIMEM_AW=$IMEM_AW $LIB.tb_soc +firmware +cycles=$CYC
 } else {
-    vsim -c -onfinish stop work.tb_soc
+    vsim -c -onfinish stop $LIB.tb_soc
 }
 run -all
 quit -f

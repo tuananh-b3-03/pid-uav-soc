@@ -77,8 +77,22 @@ chạy `$env:PYTHONUTF8 = 1` trước.
 | `sw/hil_fw.c`, `hil/hil_host.py`, `hil/scenarios/` | HIL: giao thức UART khung + CRC-8, kịch bản E1–E3, backend golden / sim (RTL, `make hil_sim`) / fpga; `tb_soc` có chế độ `+uart_in` (D22) | Xong trên RTL (Tuần 9: 6 400 bước, 0 mismatch); board ở Tuần 10 |
 | `fpga/board.py`, `hil/uart_tool.py`, `model/w10_board_compare.py`, `docs/board_runbook.md` | Board: build sẵn 3 ảnh (hil, f7, bench), nạp JTAG, kiểm UART, so board với mô phỏng (D23) | B1–B5 đạt trên board (D26): HIL 37 400 bước 0 mismatch, F7 và SW baseline trùng ModelSim |
 | `sw/ledtest.c`, `model/w10_ledtest.py` | Kiểm board không cần UART: ảnh `ledtest` hiển thị ID, chu kỳ, số lỗi trên LEDR; `make ledtest_sim` kiểm trên RTL (D25) | Đạt trên ModelSim và board (UART), D25–D26 |
-| `hil/sweep_hil.py`, `hil/scenarios/E4*`, `E5*`, `model/w11_figures.py` | Kiểm chứng mở rộng: CFG_LIVE (gain scheduling), bay 30 s, HIL trên 81 plant (`make w11`, `make w11_sim`) (D24) | Golden xong (Tuần 11); RTL E4 + 3 plant chờ chạy |
-| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/`; `\cho{}` (màu cam) đánh dấu mục chờ số liệu RTL/board | Ch.4–6 viết xong (Tuần 11); Ch.1–3, 7, tóm tắt ở Tuần 12 |
+| `hil/sweep_hil.py`, `hil/scenarios/E4*`, `E5*`, `model/w11_figures.py` | Kiểm chứng mở rộng: CFG_LIVE (gain scheduling), bay 30 s, HIL trên 81 plant (`make w11`, `make w11_sim`) (D24) | Xong: RTL E4 1 000 bước 0 mismatch, HIL RTL 9 lần + board 81 plant 0 mismatch (`results/w11_*.csv`) |
+| `report/` | Khung báo cáo LaTeX 7 chương (XeLaTeX); `report/scripts/make_tables.py` sinh `tables/*.tex` và chép hình từ `results/`; `\cho{}` (màu cam) đánh dấu mục chờ số liệu RTL/board | Xong: Ch.1–7, không còn `\cho{}` |
+
+## Hệ thống làm việc (Opus + worker, theo `uav-soc-enhanced`)
+
+Quy trình ở `CLAUDE.md`: Opus viết spec (`.ai_workspace/spec_TEMPLATE.md`), khóa testbench, worker viết code trong worktree
+`../pid-worker` (`scripts/agy_worker.ps1`), Opus duyệt (skill `rtl-review`) rồi nghiệm thu (skill `milestone-gate`).
+
+| Việc | Lệnh (Git Bash) |
+| --- | --- |
+| Hồi quy nhanh: lint Verilator (WSL), `run_unit`, `run_pid`, pytest | `bash scripts/fast_regress.sh [--strict new.v]` |
+| Questa đầy đủ, song song, mỗi bộ một thư viện | `bash scripts/questa_suite.sh <tag>` |
+| Nghiệm thu mốc: fast_regress → Quartus ‖ Questa → pytest | `bash scripts/signoff.sh <tag>` |
+| Hỏi file lớn (đọc, không sửa) | `powershell -File scripts/ask_gemini.ps1 -Question "..." -Attach f` |
+
+Các file `.do` nhận `set LIB w_<tên>` để mỗi agent dùng thư viện riêng (mặc định `work`). Bật hook: `git config core.hooksPath scripts/git-hooks`.
 
 ## Tuần 1 — việc của bạn
 

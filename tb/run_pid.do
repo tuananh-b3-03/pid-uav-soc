@@ -6,10 +6,11 @@
 #  Prints one RESULT line and [PASS]/[FAIL] per testbench; summary parsed by
 #  python model/parse_pid_log.py tb/transcript
 # ==============================================================================
-if {[file exists work]} { vdel -lib work -all }
-vlib work
+if {![info exists LIB]} { set LIB work }
+if {[file exists $LIB]} { vdel -lib $LIB -all }
+vlib $LIB
 
-vlog -work work -incr +incdir+../rtl/pid \
+vlog -work $LIB -incr +incdir+../rtl/pid \
     ../rtl/pid/q_mul.v \
     ../rtl/pid/sat_addsub.v \
     ../rtl/pid/clamp_cmp.v \
@@ -19,7 +20,7 @@ vlog -work work -incr +incdir+../rtl/pid \
     tb_pid_core.v
 
 foreach tb {tb_pid_mmio tb_pid_core} {
-    vsim -c -onfinish stop work.$tb
+    vsim -c -onfinish stop $LIB.$tb
     run -all
     quit -sim
 }
