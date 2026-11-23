@@ -25,6 +25,9 @@ việc này chỉ làm PHÍA KIỂM THỬ, RTL không được đụng tới.
 
 ## 1c. File sinh tự động (không sửa tay)
 - `tb/vectors/vecx_cfg.hex` `python model/gen_vectors.py`
+- `tb/vectors/vecx_in.hex` `python model/gen_vectors.py`
+- `tb/vectors/vecx_exp.hex` `python model/gen_vectors.py`
+- `tb/vectors/vecx_meta.txt` `python model/gen_vectors.py`
 
 ## 2. Mô hình chu kỳ `model/pid_arch.py` (v1.1)
 ### 2.1 Đồ thị phép toán (thay `OPS`), lịch cố định cho mọi chế độ (tính năng tắt thì phép đó chạy với toán hạng trung tính)
