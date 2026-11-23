@@ -205,11 +205,11 @@ module tb_pid_core;
 
             // 4. SOFT_RST if requested
             if (c0_x[0]) begin
-                bwr(8'h00, {17'd0, c0_x[2] << ch, 1'b0, c0_x[1] << ch, 1'b0, 1'b1 << ch, 4'd0} | 32'h2);
+                bwr(8'h00, {17'd0, {2'b00, c0_x[2]} << ch, 1'b0, {2'b00, c0_x[1]} << ch, 1'b0, 3'b001 << ch, 4'd0} | 32'h2);
             end
 
             // 5. START
-            bwr(8'h00, {17'd0, c0_x[2] << ch, 1'b0, c0_x[1] << ch, 1'b0, 1'b1 << ch, 4'd0} | 32'h1);
+            bwr(8'h00, {17'd0, {2'b00, c0_x[2]} << ch, 1'b0, {2'b00, c0_x[1]} << ch, 1'b0, 3'b001 << ch, 4'd0} | 32'h1);
             wait_done;
 
             // 6. Check CYCLE_LAST

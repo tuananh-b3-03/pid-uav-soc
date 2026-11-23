@@ -136,7 +136,8 @@ module tb_pid_mmio;
         for (k = 0; k < 3; k = k + 1) begin brd(ca(k, 10)); check(rd, 0, "OUT unchanged"); end
         bwr(IDR, 32'h0); brd(IDR); check(rd, 32'h5049_4411, "ID unchanged");
         bwr(CYC, 32'hFFFF_FFFF); brd(CYC); check(rd, 0, "CYCLE_LAST unchanged");
-        for (i = 4; i < 16; i = i + 1) begin bwr(4 * i, 32'hFFFF_FFFF); brd(4 * i); check(rd, 0, "reserved reads 0"); end
+        for (i = 4; i < 16; i = i + 1) if (i < 8 || i > 12) begin  // v1.1: 0x20-0x30 are EXT_CTRL/FF0-2/EXT_STATUS
+            bwr(4 * i, 32'hFFFF_FFFF); brd(4 * i); check(rd, 0, "reserved reads 0"); end
         brd(ca(0, 0)); check(rd, 32'h0001_0000, "RW KP kept");
         brd(CTRL); check(rd, 32'h0000_7770, "CTRL kept");
         brd(STAT); check(rd, 32'h0000_0070, "STATUS clean");
@@ -281,6 +282,7 @@ module tb_pid_mmio;
         //---------------------------------------------------------------- 11: SHADOW_EN and COMMIT
         hw_reset; begin_case(11);
         setup_ch(0);
+        bwr(ca(0, 1), 32'h0);                                      // KI_TS = 0 (both copies): OUT depends on KP only
         bwr(8'h20, 32'h2);                                         // SHADOW_EN = 1
         start(3'b001); wait_done; bwr(STAT, 32'h2);
         brd(ca(0, 10)); r1_out = rd;                               // OUT with initial KP
