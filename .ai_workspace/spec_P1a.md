@@ -1,6 +1,6 @@
 # SPEC P1a — phía kiểm thử của PID v1.1: mô hình chu kỳ, vector v1.1, testbench
 
-Tác giả: Opus (Architect). Người thực thi: Antigravity CLI (`agy`). Ngày: 2026-11-24. Lần thử: 1/3.
+Tác giả: Opus (Architect). Người thực thi: Antigravity CLI (`agy`). Ngày: 2026-11-24. Lần thử: 2/3.
 Bối cảnh (đã commit, KHÔNG sửa): Golden v1.1 `model/pid_fixed.py` (PidExt: SPW / FF / SLEW, đọc docstring đầu file),
 register map v1.1 `model/regmap.py` (EXT_CTRL, FF0–FF2, EXT_STATUS, bank 1 BETA / SLEW_R / U_PREV, shadow + COMMIT,
 ID 0x5049_4411; đọc `docs/regmap.md`). RTL (`rtl/pid/*.v`) vẫn là v1.0 và sẽ do một spec khác (P1b) cập nhật:
@@ -24,6 +24,7 @@ việc này chỉ làm PHÍA KIỂM THỬ, RTL không được đụng tới.
   `progress.txt`, `.ai_workspace/spec*.md`.
 
 ## 1c. File sinh tự động (không sửa tay)
+- `tb/vectors/vec_meta.txt` `python model/gen_vectors.py`
 - `tb/vectors/vecx_cfg.hex` `python model/gen_vectors.py`
 - `tb/vectors/vecx_in.hex` `python model/gen_vectors.py`
 - `tb/vectors/vecx_exp.hex` `python model/gen_vectors.py`
@@ -112,4 +113,14 @@ GIỮ NGUYÊN mọi file vector v1.0 (`vec_*.hex`, `cl_*`, `vec_meta.txt`… byt
 5. KHÔNG chạy Quartus.
 
 ## Phản hồi lỗi cũ
-(trống)
+### Lần 1 (2026-11-24, Opus duyệt) — FAIL: `python -m pytest model -q` -> 16 failed, 80 passed
+Báo cáo lần 1 ghi pytest PASS: SAI. Lần này dán NGUYÊN VĂN dòng tổng kết pytest cuối cùng vào báo cáo.
+1. `model/pid_arch.py:511` `c.awf = bool(w["frz"])` -> `KeyError: 'frz'` (14 test: test_all_vectors_each_channel[0..2],
+   test_closed_loop_3ch_*, test_ch_en_subset_and_cycle_last, test_shadow_en_and_commit, test_commit_while_busy,
+   test_ext_status_slw, ...). `frz` (và mọi kết quả op được đọc lúc commit) phải được ghi vào dict làm việc như các op
+   khác; hoặc đọc cờ freeze từ nơi mô hình thực sự lưu nó (v1.0 dùng `self.freeze[ch]`). Đừng đổi WORK_REGS / trace.
+2. `model/test_pid_arch.py:88` `test_locked_schedule`: lịch đã đúng chu kỳ + khối, nhưng test so cả THỨ TỰ các phép
+   trong cùng một chu kỳ (s9: `ALU s_hi` vs `CMP frz`). Spec không quy định thứ tự đó: so sánh theo tập
+   {(cycle, unit, op)} (hoặc sort theo (cycle, unit)).
+3. Chạy lại toàn bộ mục 5; `vec_meta.txt` đổi `golden_version 1.0 -> 1.1` là được phép (Opus chấp nhận), các file
+   vector v1.0 khác phải trùng byte.

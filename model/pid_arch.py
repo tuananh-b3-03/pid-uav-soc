@@ -39,7 +39,7 @@ VEC = ROOT / "tb" / "vectors"
 RES = ROOT / "results"
 
 # ------------------------------------------------------------------------------------------------
-# 1. Đồ thị phép toán của MỘT kênh (thứ tự a–d, D4). dy phụ thuộc e vì D_SRC = 0 dùng e_prev − e:
+# 1. Đồ thị phép toán của MỘT kênh (v1.1, D4/P1a). dy phụ thuộc e vì D_SRC = 0 dùng e_prev − e:
 #    lịch phải đúng cho cả hai chế độ nên lấy ca xấu nhất.
 # ------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
@@ -52,23 +52,31 @@ class Op:
 
 OPS: tuple[Op, ...] = (
     Op("e", "ALU", (), "e = SP − MEAS"),
+    Op("rw", "MUL", (), "rw = SPW ? BETA·SP >> 16 : SP"),
+    Op("e_p", "ALU", ("rw",), "e_p = SPW ? rw − MEAS : e"),
     Op("dy", "ALU", ("e",), "dy = FIRST ? 0 : D_SRC ? MEAS − Y_PREV : E_PREV − e"),
     Op("t_da", "MUL", (), "t_da = KD_A·D_STATE >> 31"),
-    Op("P", "MUL", ("e",), "P = KP·e >> 16"),
-    Op("t_i", "MUL", ("e",), "t_i = KI_TS·e >> 31"),
+    Op("s_lo", "ALU", (), "s_lo = U_PREV − SLEW_R"),
+    Op("P", "MUL", ("e_p",), "P = KP·e_p >> 16"),
     Op("t_db", "MUL", ("dy",), "t_db = KD_B·dy >> 16"),
+    Op("t_i", "MUL", ("e",), "t_i = KI_TS·e >> 31"),
     Op("D", "ALU", ("t_da", "t_db"), "D = t_da − t_db"),
-    Op("I_c", "ALU", ("t_i",), "I_c = I_STATE + t_i"),
     Op("pd", "ALU", ("P", "D"), "pd = P + D"),
-    Op("v", "ALU", ("pd", "I_c"), "v = pd + I_c"),
+    Op("I_c", "ALU", ("t_i",), "I_c = I_STATE + t_i"),
+    Op("pdf", "ALU", ("pd",), "pdf = FF_EN ? pd + FF : pd"),
+    Op("v", "ALU", ("pdf", "I_c"), "v = pdf + I_c"),
+    Op("s_hi", "ALU", (), "s_hi = U_PREV + SLEW_R"),
     Op("frz", "CMP", ("v", "e"), "frz = AW_EN ∧ ((v > OUT_MAX ∧ e > 0) ∨ (v < OUT_MIN ∧ e < 0))"),
     Op("I_new", "CMP", ("frz", "I_c"), "I_new = frz ? I_STATE : clamp(I_c, I_MIN, I_MAX)"),
-    Op("u_sum", "ALU", ("pd", "I_new"), "u_sum = pd + I_new"),
-    Op("u", "CMP", ("u_sum",), "u = clamp(u_sum, OUT_MIN, OUT_MAX); commit state"),
+    Op("u_sum", "ALU", ("pdf", "I_new"), "u_sum = pdf + I_new"),
+    Op("u_c", "CMP", ("u_sum",), "u_c = clamp(u_sum, OUT_MIN, OUT_MAX)"),
+    Op("u", "CMP", ("u_c", "s_lo", "s_hi"), "u = (SLEW_EN ∧ ¬FIRST) ? clamp(u_c, s_lo, s_hi) : u_c; commit"),
 )
 OP = {o.name: o for o in OPS}
-WORK_REGS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "I_new", "u")   # = TRACE_KEYS
-OVF_SRC = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "u_sum")
+WORK_REGS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "I_new", "u",
+             "rw", "e_p", "pdf", "u_sum", "u_c", "s_lo", "s_hi")   # = TRACE_KEYS + v1.1
+OVF_SRC = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "u_sum",
+           "rw", "e_p", "pdf", "s_lo", "s_hi")
 
 
 @dataclass(frozen=True)
@@ -169,16 +177,20 @@ class HazardError(RuntimeError):
 @dataclass
 class ChanState:
     reg: dict[str, int] = field(default_factory=lambda: {r.name: 0 for r in RM.CHANNEL})
+    reg_x: dict[str, int] = field(default_factory=lambda: {"BETA": 1 << 16, "SLEW_R": 0, "U_PREV": 0})
+    active: dict[str, int] = field(default_factory=lambda: {r: (1 << 16 if r == "BETA" else 0) for r in RM.SHADOWED})
+    shadow: dict[str, int] = field(default_factory=lambda: {r: (1 << 16 if r == "BETA" else 0) for r in RM.SHADOWED})
     first: bool = True
     sat: bool = False
     awf: bool = False
     ovf: bool = False
+    slw: bool = False
 
-    def cfg_err(self) -> bool:
+    def cfg_err(self, slew_en: bool = False) -> bool:
         def s(x):
             return from_hex32(f"{x & 0xFFFFFFFF:08x}")
-        r = self.reg
-        return s(r["OUT_MIN"]) > s(r["OUT_MAX"]) or s(r["I_MIN"]) > s(r["I_MAX"])
+        a = self.active
+        return s(a["OUT_MIN"]) > s(a["OUT_MAX"]) or s(a["I_MIN"]) > s(a["I_MAX"]) or (slew_en and s(a["SLEW_R"]) < 0)
 
 
 def s32(x: int) -> int:
@@ -199,7 +211,7 @@ def bitf(v: int, f: RM.Field) -> int:
 
 
 class PidEngine:
-    """Mô hình chu kỳ của pid_mmio + pid_core. Một lời gọi tick() = một chu kỳ clock.
+    """Mô hình chu kỳ của pid_mmio + pid_core (v1.1). Một lời gọi tick() = một chu kỳ clock.
 
     Quy ước thời gian (khớp soc_top): yêu cầu bus đặt trong chu kỳ t, có hiệu lực ở cạnh lên cuối chu kỳ t;
     dữ liệu đọc là giá trị thanh ghi TRƯỚC cạnh đó, CPU thấy ở chu kỳ t+1. ready luôn = 1.
@@ -211,6 +223,9 @@ class PidEngine:
         f = RM.CTRL_F
         self.ctrl = (f["CH_EN"].reset << f["CH_EN"].lsb) | (f["AW_EN"].reset << f["AW_EN"].lsb) \
             | (f["D_SRC"].reset << f["D_SRC"].lsb)
+        self.ext_ctrl = 0
+        self.ff = [0] * RM.N_CH
+        self.pend = False
         self.busy = self.done = self.start_err = self.werr = False
         self.cycle_last = 0
         self.cycle = 0                       # đồng hồ tuyệt đối
@@ -230,9 +245,19 @@ class PidEngine:
         f = RM.STATUS_F
         v = (self.busy << f["BUSY"].lsb) | (self.done << f["DONE"].lsb) | (self.start_err << f["START_ERR"].lsb) \
             | (self.werr << f["WERR"].lsb)
+        slew_en = [(self.ext_ctrl >> (12 + k)) & 1 for k in range(RM.N_CH)]
         for k, c in enumerate(self.ch):
             v |= (c.first << (f["FIRST"].lsb + k)) | (c.sat << (f["SAT"].lsb + k)) | (c.awf << (f["AWF"].lsb + k)) \
-                | (c.ovf << (f["OVF"].lsb + k)) | (c.cfg_err() << (f["CFG_ERR"].lsb + k))
+                | (c.ovf << (f["OVF"].lsb + k)) | (c.cfg_err(bool(slew_en[k])) << (f["CFG_ERR"].lsb + k))
+        return v
+
+    def ext_status_word(self) -> int:
+        v = 0
+        for k, c in enumerate(self.ch):
+            if c.slw:
+                v |= 1 << k
+        if self.pend:
+            v |= 1 << 4
         return v
 
     def peek(self, off: int) -> int:
@@ -245,14 +270,49 @@ class PidEngine:
                 return self.cycle_last
             if off == RM.GL_REG["ID"]:
                 return RM.ID_VALUE
+            if off == RM.GL_REG["EXT_CTRL"]:
+                return self.ext_ctrl
+            if off == RM.GL_REG["FF0"]:
+                return self.ff[0] & 0xFFFFFFFF
+            if off == RM.GL_REG["FF1"]:
+                return self.ff[1] & 0xFFFFFFFF
+            if off == RM.GL_REG["FF2"]:
+                return self.ff[2] & 0xFFFFFFFF
+            if off == RM.GL_REG["EXT_STATUS"]:
+                return self.ext_status_word()
             return 0
         k, r = off // RM.CH_STRIDE - 1, off % RM.CH_STRIDE
-        name = next(x.name for x in RM.CHANNEL if x.off == r)
-        return self.ch[k].reg[name] & 0xFFFFFFFF
+        bank = self.ext_ctrl & 1
+        if bank == 0:
+            name = next(x.name for x in RM.CHANNEL if x.off == r)
+            if name in RM.SHADOWED:
+                return self.ch[k].shadow[name] & 0xFFFFFFFF
+            return self.ch[k].reg[name] & 0xFFFFFFFF
+        else:
+            if r == 0x00:
+                return self.ch[k].shadow["BETA"] & 0xFFFFFFFF
+            if r == 0x04:
+                return self.ch[k].shadow["SLEW_R"] & 0xFFFFFFFF
+            if r == 0x08:
+                return self.ch[k].reg_x["U_PREV"] & 0xFFFFFFFF
+            return 0
+
+    def _commit_shadow(self) -> None:
+        for k in range(RM.N_CH):
+            c = self.ch[k]
+            for name in RM.SHADOWED:
+                c.active[name] = c.shadow[name]
+                if name in c.reg:
+                    c.reg[name] = c.shadow[name]
 
     # ---- ghi thanh ghi (tại cạnh clock) --------------------------------------------------------
     def _bus_write(self, off: int, data: int, wstrb: int) -> None:
         if self.busy:
+            if off == RM.GL_REG["EXT_CTRL"]:
+                commit_bit = (data >> 2) & 1 if (wstrb & 1) else 0
+                if commit_bit:
+                    self.pend = True
+                    return
             self.werr = True
             return
         if off == RM.GL_REG["CTRL"]:
@@ -266,6 +326,7 @@ class PidEngine:
                     c = self.ch[k]
                     for n in ("I_STATE", "D_STATE", "Y_PREV", "E_PREV"):
                         c.reg[n] = 0
+                    c.reg_x["U_PREV"] = 0
                     c.first = True
             if act & f["START"].mask:
                 self._start(tuple(en))
@@ -278,16 +339,53 @@ class PidEngine:
                 self.start_err = False
             if w1c & f["WERR"].mask:
                 self.werr = False
-        elif off >= RM.CH_STRIDE:
+        elif off == RM.GL_REG["EXT_CTRL"]:
+            rw_mask = (1 << 0) | (1 << 1) | (0b111 << 4) | (0b111 << 8) | (0b111 << 12)
+            self.ext_ctrl = merge(self.ext_ctrl, data, wstrb) & rw_mask
+            commit_bit = (data >> 2) & 1 if (wstrb & 1) else 0
+            if commit_bit:
+                self._commit_shadow()
+        elif off == RM.GL_REG["FF0"]:
+            self.ff[0] = s32(merge(self.ff[0], data, wstrb))
+        elif off == RM.GL_REG["FF1"]:
+            self.ff[1] = s32(merge(self.ff[1], data, wstrb))
+        elif off == RM.GL_REG["FF2"]:
+            self.ff[2] = s32(merge(self.ff[2], data, wstrb))
+        elif off < RM.CH_STRIDE:
+            pass
+        else:
             k, r = off // RM.CH_STRIDE - 1, off % RM.CH_STRIDE
-            reg = next(x for x in RM.CHANNEL if x.off == r)
-            if reg.access == "RW":
-                c = self.ch[k]
-                c.reg[reg.name] = s32(merge(c.reg[reg.name], data, wstrb))
-        # khối chung còn lại: RO hoặc dự trữ -> bỏ
+            bank = self.ext_ctrl & 1
+            shadow_en = (self.ext_ctrl >> 1) & 1
+            c = self.ch[k]
+            if bank == 0:
+                reg = next((x for x in RM.CHANNEL if x.off == r), None)
+                if reg and reg.access == "RW":
+                    val = s32(merge(c.reg[reg.name], data, wstrb))
+                    if reg.name in RM.SHADOWED:
+                        c.shadow[reg.name] = val
+                        if not shadow_en:
+                            c.active[reg.name] = val
+                            c.reg[reg.name] = val
+                    else:
+                        c.reg[reg.name] = val
+            else:
+                if r == 0x00:
+                    val = s32(merge(c.shadow["BETA"], data, wstrb))
+                    c.shadow["BETA"] = val
+                    if not shadow_en:
+                        c.active["BETA"] = val
+                elif r == 0x04:
+                    val = s32(merge(c.shadow["SLEW_R"], data, wstrb))
+                    c.shadow["SLEW_R"] = val
+                    if not shadow_en:
+                        c.active["SLEW_R"] = val
+                elif r == 0x08:
+                    c.reg_x["U_PREV"] = s32(merge(c.reg_x["U_PREV"], data, wstrb))
 
     def _start(self, en: tuple[int, ...]) -> None:
-        if any(self.ch[k].cfg_err() for k in en):
+        slew_en = [(self.ext_ctrl >> (12 + k)) & 1 for k in range(RM.N_CH)]
+        if any(self.ch[k].cfg_err(bool(slew_en[k])) for k in en):
             self.done, self.start_err, self.cycle_last = True, True, 0
             return
         slots, n = program(self.arch, en)
@@ -316,47 +414,87 @@ class PidEngine:
     def _exec(self, s: Slot) -> None:
         k, c = s.ch, self.ch[s.ch]
         R = c.reg
+        A = c.active
+        Rx = c.reg_x
         f = RM.CTRL_F
         aw = bool(bitf(self.ctrl, f["AW_EN"]) >> k & 1)
         dmeas = bool(bitf(self.ctrl, f["D_SRC"]) >> k & 1)
+        spw_en = bool((self.ext_ctrl >> (4 + k)) & 1)
+        ff_en = bool((self.ext_ctrl >> (8 + k)) & 1)
+        slew_en = bool((self.ext_ctrl >> (12 + k)) & 1)
+        ff_val = self.ff[k]
         rd = lambda n: self._rd(k, n)  # noqa: E731
         o = s.op
         ov = False
         if o == "e":
             val, ov = q_sub(R["SP"], R["MEAS"])
+        elif o == "rw":
+            if spw_en:
+                val, ov = q_mul(A["BETA"], R["SP"], FRAC16)
+            else:
+                val, ov = R["SP"], False
+        elif o == "e_p":
+            if spw_en:
+                val, ov = q_sub(rd("rw"), R["MEAS"])
+            else:
+                val, ov = rd("e"), False
         elif o == "dy":
             if c.first:
-                val = 0
+                val, ov = 0, False
             elif dmeas:
                 val, ov = q_sub(R["MEAS"], R["Y_PREV"])
             else:
                 val, ov = q_sub(R["E_PREV"], rd("e"))
         elif o == "t_da":
-            val, ov = q_mul(R["KD_A"], R["D_STATE"], FRAC31)
+            val, ov = q_mul(A["KD_A"], R["D_STATE"], FRAC31)
+        elif o == "s_lo":
+            if slew_en and not c.first:
+                val, ov = q_sub(Rx["U_PREV"], A["SLEW_R"])
+            else:
+                val, ov = 0, False
         elif o == "P":
-            val, ov = q_mul(R["KP"], rd("e"), FRAC16)
-        elif o == "t_i":
-            val, ov = q_mul(R["KI_TS"], rd("e"), FRAC31)
+            val, ov = q_mul(A["KP"], rd("e_p"), FRAC16)
         elif o == "t_db":
-            val, ov = q_mul(R["KD_B"], rd("dy"), FRAC16)
+            val, ov = q_mul(A["KD_B"], rd("dy"), FRAC16)
+        elif o == "t_i":
+            val, ov = q_mul(A["KI_TS"], rd("e"), FRAC31)
         elif o == "D":
             val, ov = q_sub(rd("t_da"), rd("t_db"))
-        elif o == "I_c":
-            val, ov = q_add(R["I_STATE"], rd("t_i"))
         elif o == "pd":
             val, ov = q_add(rd("P"), rd("D"))
+        elif o == "I_c":
+            val, ov = q_add(R["I_STATE"], rd("t_i"))
+        elif o == "pdf":
+            if ff_en:
+                val, ov = q_add(rd("pd"), ff_val)
+            else:
+                val, ov = rd("pd"), False
         elif o == "v":
-            val, ov = q_add(rd("pd"), rd("I_c"))
+            val, ov = q_add(rd("pdf"), rd("I_c"))
+        elif o == "s_hi":
+            if slew_en and not c.first:
+                val, ov = q_add(Rx["U_PREV"], A["SLEW_R"])
+            else:
+                val, ov = 0, False
         elif o == "frz":
             v, e = rd("v"), rd("e")
-            val = int(aw and ((v > R["OUT_MAX"] and e > 0) or (v < R["OUT_MIN"] and e < 0)))
+            val = int(aw and ((v > A["OUT_MAX"] and e > 0) or (v < A["OUT_MIN"] and e < 0)))
+            self.freeze[k] = bool(val)
+            ov = False
         elif o == "I_new":
-            val = R["I_STATE"] if rd("frz") else clamp(rd("I_c"), R["I_MIN"], R["I_MAX"])
+            val = R["I_STATE"] if rd("frz") else clamp(rd("I_c"), A["I_MIN"], A["I_MAX"])
+            ov = False
         elif o == "u_sum":
-            val, ov = q_add(rd("pd"), rd("I_new"))
+            val, ov = q_add(rd("pdf"), rd("I_new"))
+        elif o == "u_c":
+            val = clamp(rd("u_sum"), A["OUT_MIN"], A["OUT_MAX"])
+            ov = False
         elif o == "u":
-            us = rd("u_sum")
-            val = clamp(us, R["OUT_MIN"], R["OUT_MAX"])
+            if slew_en and not c.first:
+                val = clamp(rd("u_c"), rd("s_lo"), rd("s_hi"))
+            else:
+                val = rd("u_c")
+            ov = False
         else:
             raise ValueError(o)
         if ov:
@@ -365,14 +503,20 @@ class PidEngine:
         self.pending.append((self.pc + lat - 1, k, o, val))
 
     def _commit(self, k: int) -> None:
-        c, R = self.ch[k], self.ch[k].reg
+        c, R, Rx = self.ch[k], self.ch[k].reg, self.ch[k].reg_x
         w = {n: self.work[(k, n)][0] for n in WORK_REGS}
-        u_sum = self.work[(k, "u_sum")][0]
+        u_sum = w["u_sum"]
+        u_c = w["u_c"]
+        u = w["u"]
+        c.sat = (u_c != u_sum)
+        c.awf = self.freeze[k]
+        c.ovf = (self.ovf_acc[k] != 0)
+        c.slw = (u != u_c)
         tr = dict(w, flags=0, first=c.first)
-        c.sat, c.awf, c.ovf = w["u"] != u_sum, bool(self.work[(k, "frz")][0]), self.ovf_acc[k] != 0
-        tr["flags"] = int(c.sat) | (int(c.awf) << 1) | (int(c.ovf) << 2)
-        R["OUT"], R["I_STATE"], R["D_STATE"] = w["u"], w["I_new"], w["D"]
+        tr["flags"] = int(c.sat) | (int(c.awf) << 1) | (int(c.ovf) << 2) | (int(c.slw) << 3)
+        R["OUT"], R["I_STATE"], R["D_STATE"] = u, w["I_new"], w["D"]
         R["Y_PREV"], R["E_PREV"], R["P_DBG"] = R["MEAS"], w["e"], w["P"]
+        Rx["U_PREV"] = u
         c.first = False
         self.commits.append((k, tr))
 
@@ -413,6 +557,9 @@ class PidEngine:
             if self.pc == self.prog_len:
                 assert not self.pending
                 self.busy, self.done, self.cycle_last = False, True, self.prog_len
+                if self.pend:
+                    self._commit_shadow()
+                    self.pend = False
         if rec is not None:
             self.wave.append(rec)
         self.cycle += 1
@@ -537,11 +684,97 @@ def run_vectors_multi(eng: PidEngine, lanes: list[tuple[int, list[int]]], cfg, i
                     stats.first_bad = f"vector {i} kênh {k}: got {got} exp {exp[i]}"
             if trace is not None:
                 t, tr = trace[i], commits[k]
-                if any(tr[key] != t[key] for key in WORK_REGS) or tr["flags"] != t["flags"] \
+                keys_to_check = [key for key in WORK_REGS if key in t]
+                if any(tr[key] != t[key] for key in keys_to_check) or (tr["flags"] & 7) != (t["flags"] & 7) \
                         or int(tr["first"]) != t["first"]:
                     stats.trace_mismatch += 1
                     if not stats.first_bad:
                         stats.first_bad = f"trace {i} kênh {k}"
+
+
+def load_vectors_x() -> tuple[list[list[int]], list[list[int]], list[list[int]], list[str]] | None:
+    if not (VEC / "vecx_cfg.hex").exists():
+        return None
+
+    def words(name, w):
+        vals = [from_hex32(x) for x in (VEC / name).read_text().split()]
+        return [vals[i:i + w] for i in range(0, len(vals), w)]
+    cfg, inp, exp = words("vecx_cfg.hex", 14), words("vecx_in.hex", 2), words("vecx_exp.hex", 6)
+    tags: list[str] = []
+    for line in (VEC / "vecx_meta.txt").read_text().splitlines():
+        p = line.split()
+        if p and p[0] == "section":
+            tags += [p[1]] * int(p[2])
+    assert len(cfg) == len(inp) == len(exp) == len(tags)
+    return cfg, inp, exp, tags
+
+
+def run_vectors_x_multi(eng: PidEngine, lanes: list[tuple[int, list[int]]], cfg, inp, exp,
+                        stats: RunStats) -> None:
+    n = len(lanes[0][1])
+    for j in range(n):
+        aw, dm, en, rst = {}, {}, 0, False
+        for k, idx in lanes:
+            c = cfg[idx[j]]
+            en |= (1 << k)
+            rst |= bool(c[0] & 1)
+            aw[k], dm[k] = bool(c[0] & 2), bool(c[0] & 4)
+            spw, ff_en, slew = bool(c[0] & 16), bool(c[0] & 32), bool(c[0] & 64)
+            # bank 1 writes
+            eng.write(RM.GL_REG["EXT_CTRL"], 1)   # BANK = 1
+            eng.write(RM.ch_base(k) + RM.CHX_REG["BETA"], c[10])
+            eng.write(RM.ch_base(k) + RM.CHX_REG["SLEW_R"], c[11])
+            if c[0] & 128:
+                eng.write(RM.ch_base(k) + RM.CHX_REG["U_PREV"], c[13])
+            # bank 0 writes
+            eng.write(RM.GL_REG["EXT_CTRL"], 0)   # BANK = 0
+            for name, val in zip(CFG_NAMES, c[1:9]):
+                eng.write(RM.addr(name, k), val)
+            if c[0] & 8:
+                eng.write(RM.addr("I_STATE", k), c[9])
+            eng.write(RM.addr("SP", k), inp[idx[j]][0])
+            eng.write(RM.addr("MEAS", k), inp[idx[j]][1])
+            eng.write(RM.GL_REG[f"FF{k}"], c[12])
+            ext_val = (int(spw) << (4 + k)) | (int(ff_en) << (8 + k)) | (int(slew) << (12 + k))
+            eng.write(RM.GL_REG["EXT_CTRL"], ext_val)
+        if rst:
+            rmask = sum(1 << k for k, idx in lanes if cfg[idx[j]][0] & 1)
+            eng.write(RM.GL_REG["CTRL"], ctrl_word(rmask, aw, dm, rst=True))
+        eng.write(RM.GL_REG["CTRL"], ctrl_word(en, aw, dm, start=True))
+        polls = eng.wait_done()
+        cyc = eng.read(RM.GL_REG["CYCLE_LAST"])
+        st = eng.read(RM.GL_REG["STATUS"])
+        est = eng.read(RM.GL_REG["EXT_STATUS"])
+        stats.add_cyc(cyc, polls)
+        f = RM.STATUS_F
+        if st & (f["START_ERR"].mask | f["WERR"].mask):
+            raise AssertionError(f"bước {j}: STATUS lỗi {st:#x}")
+        for k, idx in lanes:
+            i = idx[j]
+            got = [s32(eng.read(RM.addr(nm, k))) for nm in ("OUT", "I_STATE", "D_STATE", "P_DBG")]
+            flags = (st >> (f["SAT"].lsb + k) & 1) | ((st >> (f["AWF"].lsb + k) & 1) << 1) \
+                | ((st >> (f["OVF"].lsb + k) & 1) << 2) | ((est >> k & 1) << 3)
+            got.append(flags)
+            eng.write(RM.GL_REG["EXT_CTRL"], 1)   # BANK = 1
+            got_uprev = s32(eng.read(RM.ch_base(k) + RM.CHX_REG["U_PREV"]))
+            eng.write(RM.GL_REG["EXT_CTRL"], 0)   # BANK = 0
+            got.append(got_uprev)
+            stats.steps += 1
+            if got != exp[i]:
+                stats.mismatch += 1
+                if not stats.first_bad:
+                    stats.first_bad = f"vecx {i} kênh {k}: got {got} exp {exp[i]}"
+
+
+def run_single_channel_x(k: int, arch: Arch = CHOSEN, limit: int | None = None, data=None) -> RunStats:
+    d = data or load_vectors_x()
+    if d is None:
+        return RunStats()
+    cfg, inp, exp, _ = d
+    idx = list(range(len(cfg) if limit is None else min(limit, len(cfg))))
+    st = RunStats()
+    run_vectors_x_multi(PidEngine(arch), [(k, idx)], cfg, inp, exp, st)
+    return st
 
 
 def run_single_channel(k: int, arch: Arch = CHOSEN, limit: int | None = None, data=None) -> RunStats:

@@ -60,6 +60,34 @@ def test_reset_values_readback():
 
 
 # ---------------------------------------------------------------- lịch
+def test_locked_schedule():
+    sched = PA.schedule_rows(PA.CHOSEN)
+    expected = [
+        (0, "ALU", "e"),
+        (0, "MUL", "rw"),
+        (1, "ALU", "dy"),
+        (1, "MUL", "t_da"),
+        (2, "ALU", "e_p"),
+        (2, "MUL", "t_db"),
+        (3, "ALU", "s_lo"),
+        (3, "MUL", "P"),
+        (4, "ALU", "D"),
+        (4, "MUL", "t_i"),
+        (5, "ALU", "pd"),
+        (6, "ALU", "I_c"),
+        (7, "ALU", "pdf"),
+        (8, "ALU", "v"),
+        (9, "CMP", "frz"),
+        (9, "ALU", "s_hi"),
+        (10, "CMP", "I_new"),
+        (11, "ALU", "u_sum"),
+        (12, "CMP", "u_c"),
+        (13, "CMP", "u"),
+    ]
+    actual = [(r["cycle"], r["unit"], r["op"]) for r in sched]
+    assert set(actual) == set(expected) and len(actual) == len(expected)
+
+
 @pytest.mark.parametrize("L", [1, 2, 3])
 @pytest.mark.parametrize("overlap", [False, True])
 def test_schedule_respects_deps_and_resources(L, overlap):
@@ -78,7 +106,7 @@ def test_schedule_respects_deps_and_resources(L, overlap):
 def test_req01_cycle_budget():
     _, n3 = PA.program(PA.CHOSEN, (0, 1, 2))
     _, n1 = PA.program(PA.CHOSEN, (0,))
-    assert n1 == 12 and n3 == 36 <= 100
+    assert n1 == 14 and n3 == 42 <= 100
     assert PA.CHOSEN.n_mul == 1                      # REQ-03: một bộ nhân dùng chung
 
 
@@ -98,19 +126,19 @@ def test_executor_detects_schedule_hazard(monkeypatch):
 def test_closed_loop_3ch_bit_exact_and_cycles():
     s = PA.run_closed_loop_3ch(data=data())
     assert (s.steps, s.mismatch, s.trace_mismatch) == (2400, 0, 0)
-    assert s.cyc_min == s.cyc_max == 36
+    assert s.cyc_min == s.cyc_max == 42
 
 
 def test_closed_loop_3ch_overlap_variant_bit_exact():
     s = PA.run_closed_loop_3ch(PA.Arch("B", overlap=True), data=data())
-    assert s.mismatch == 0 and s.trace_mismatch == 0 and s.cyc_max < 36
+    assert s.mismatch == 0 and s.trace_mismatch == 0 and s.cyc_max < 42
 
 
 @pytest.mark.parametrize("k", [0, 1, 2])
 def test_all_vectors_each_channel(k):
     s = PA.run_single_channel(k, data=data())
     assert s.steps == 12571 and s.mismatch == 0 and s.trace_mismatch == 0, s.first_bad
-    assert s.cyc_max == 12
+    assert s.cyc_max == 14
 
 
 @pytest.mark.parametrize("L", [1, 3])
@@ -150,7 +178,7 @@ def test_cfg_err_refuses_start_and_keeps_state():
     assert e.read(RM.addr("OUT", 0)) == 0 and e.read(RM.GL_REG["CYCLE_LAST"]) == 0
     assert st >> SF["FIRST"].lsb & 1                 # kênh 0 không được tính
     start(e, 0b001)                                  # chỉ bật kênh 0 → chạy bình thường
-    assert e.read(RM.addr("OUT", 0)) != 0 and e.read(RM.GL_REG["CYCLE_LAST"]) == 12
+    assert e.read(RM.addr("OUT", 0)) != 0 and e.read(RM.GL_REG["CYCLE_LAST"]) == 14
 
 
 def test_ch_en_subset_and_cycle_last():
@@ -159,7 +187,7 @@ def test_ch_en_subset_and_cycle_last():
         cfg_nominal(e, k)
         e.write(RM.addr("SP", k), to_q(20))
     start(e, 0b101)
-    assert e.read(RM.GL_REG["CYCLE_LAST"]) == 24
+    assert e.read(RM.GL_REG["CYCLE_LAST"]) == 28
     assert e.read(RM.addr("OUT", 1)) == 0 and e.read(STATUS) >> SF["FIRST"].lsb & 0b111 == 0b010
     start(e, 0b000)                                  # không kênh nào: DONE ngay, 0 chu kỳ
     assert e.read(RM.GL_REG["CYCLE_LAST"]) == 0
@@ -213,5 +241,118 @@ def test_read_is_registered_done_seen_one_read_later():
     e = PA.PidEngine()
     cfg_nominal(e, 0)
     e.write(CTRL, PA.ctrl_word(0b001, {}, {}, start=True))
-    seen = [e.read(STATUS) & SF["DONE"].mask for _ in range(13)]
-    assert seen[:12] == [0] * 12 and seen[12]
+    seen = [e.read(STATUS) & SF["DONE"].mask for _ in range(15)]
+    assert seen[:14] == [0] * 14 and seen[14]
+
+
+# ---------------------------------------------------------------- v1.1 MMIO & vecx
+def test_bank1_read_write_and_reset():
+    e = PA.PidEngine()
+    e.write(RM.GL_REG["EXT_CTRL"], 1)  # BANK = 1
+    for k in range(3):
+        assert e.read(RM.ch_base(k) + RM.CHX_REG["BETA"]) == 0x0001_0000
+        assert e.read(RM.ch_base(k) + RM.CHX_REG["SLEW_R"]) == 0
+        assert e.read(RM.ch_base(k) + RM.CHX_REG["U_PREV"]) == 0
+        for w in range(3, 16):
+            assert e.read(RM.ch_base(k) + 4 * w) == 0
+    e.write(RM.ch_base(0) + RM.CHX_REG["BETA"], 0x0002_0000)
+    assert e.read(RM.ch_base(0) + RM.CHX_REG["BETA"]) == 0x0002_0000
+    e.write(RM.ch_base(0) + RM.CHX_REG["SLEW_R"], 0x0000_1000)
+    assert e.read(RM.ch_base(0) + RM.CHX_REG["SLEW_R"]) == 0x0000_1000
+    e.write(RM.ch_base(0) + RM.CHX_REG["U_PREV"], 0x0005_0000)
+    assert e.read(RM.ch_base(0) + RM.CHX_REG["U_PREV"]) == 0x0005_0000
+    e.write(RM.GL_REG["EXT_CTRL"], 0)  # switch back to bank 0
+    assert e.read(RM.addr("KP", 0)) == 0
+
+
+def test_reserved_global_registers():
+    e = PA.PidEngine()
+    for off in (0x10, 0x14, 0x18, 0x1C, 0x34, 0x38, 0x3C):
+        assert e.read(off) == 0
+        e.write(off, 0xDEADBEEF)
+        assert e.read(off) == 0
+    assert not (e.read(STATUS) & SF["WERR"].mask)
+
+
+def test_shadow_en_and_commit():
+    # twin engines: b never touches KP; a writes KP through the shadow. Same OUT until a commits.
+    a, b = PA.PidEngine(), PA.PidEngine()
+    for e in (a, b):
+        cfg_nominal(e, 0)
+        e.write(RM.addr("SP", 0), to_q(10))
+        start(e, 0b001)
+    a.write(RM.GL_REG["EXT_CTRL"], 2)                     # SHADOW_EN = 1
+    kp_old = b.read(RM.addr("KP", 0))
+    a.write(RM.addr("KP", 0), to_q(20.0))
+    assert a.read(RM.addr("KP", 0)) == to_q(20.0)        # read returns the shadow
+    for e in (a, b):
+        start(e, 0b001)
+    assert a.read(RM.addr("OUT", 0)) == b.read(RM.addr("OUT", 0))   # active KP unchanged
+    assert kp_old != to_q(20.0)
+    a.write(RM.GL_REG["EXT_CTRL"], 2 | 4)                 # COMMIT
+    for e in (a, b):
+        start(e, 0b001)
+    assert a.read(RM.addr("OUT", 0)) != b.read(RM.addr("OUT", 0))   # new KP in effect
+
+
+def test_commit_while_busy():
+    e = PA.PidEngine()
+    cfg_nominal(e, 0)
+    e.write(RM.addr("SP", 0), to_q(10))
+    e.write(RM.GL_REG["EXT_CTRL"], 2)  # SHADOW_EN = 1
+    e.write(RM.addr("KP", 0), to_q(20.0))
+    e.write(CTRL, PA.ctrl_word(0b001, {}, {}, start=True))
+    assert e.busy
+    # Ghi COMMIT trong lúc BUSY: không WERR, PEND = 1
+    e.write(RM.GL_REG["EXT_CTRL"], 2 | 4)
+    assert not (e.read(STATUS) & SF["WERR"].mask)
+    assert bool(e.read(RM.GL_REG["EXT_STATUS"]) & (1 << 4))  # PEND = 1
+    e.wait_done()
+    # Sau DONE: PEND = 0, gain mới đã có hiệu lực
+    assert not bool(e.read(RM.GL_REG["EXT_STATUS"]) & (1 << 4))
+    e.write(CTRL, PA.ctrl_word(0b001, {}, {}, start=True))
+    e.wait_done()
+    assert e.read(RM.addr("OUT", 0)) != 0
+
+
+def test_cfg_err_negative_slew_r():
+    e = PA.PidEngine()
+    cfg_nominal(e, 0)
+    e.write(RM.GL_REG["EXT_CTRL"], 1)  # BANK = 1
+    e.write(RM.ch_base(0) + RM.CHX_REG["SLEW_R"], -1)
+    e.write(RM.GL_REG["EXT_CTRL"], 1 << 12)  # SLEW_EN[0] = 1, BANK = 0
+    st = e.read(STATUS)
+    assert st >> SF["CFG_ERR"].lsb & 1
+    start(e, 0b001)
+    st = e.read(STATUS)
+    assert st & SF["START_ERR"].mask and not st & SF["BUSY"].mask
+    assert e.read(RM.GL_REG["CYCLE_LAST"]) == 0
+
+
+def test_soft_rst_clears_u_prev():
+    e = PA.PidEngine()
+    e.write(RM.GL_REG["EXT_CTRL"], 1)  # BANK = 1
+    e.write(RM.ch_base(0) + RM.CHX_REG["U_PREV"], to_q(50.0))
+    assert e.read(RM.ch_base(0) + RM.CHX_REG["U_PREV"]) == to_q(50.0)
+    e.write(RM.GL_REG["EXT_CTRL"], 0)
+    e.write(CTRL, PA.ctrl_word(0b001, {}, {}, rst=True))
+    e.write(RM.GL_REG["EXT_CTRL"], 1)
+    assert e.read(RM.ch_base(0) + RM.CHX_REG["U_PREV"]) == 0
+
+
+def test_ext_status_slw():
+    e = PA.PidEngine()
+    cfg_nominal(e, 0)
+    e.write(RM.GL_REG["EXT_CTRL"], 1)                     # BANK = 1
+    e.write(RM.ch_base(0) + RM.CHX_REG["SLEW_R"], to_q(0.5))
+    e.write(RM.GL_REG["EXT_CTRL"], 1 << 12)               # SLEW_EN[0] = 1, BANK = 0
+    e.write(RM.addr("SP", 0), 0)
+    e.write(RM.addr("MEAS", 0), 0)
+    start(e, 0b001)                                       # FIRST: never limited, u = 0
+    assert not (e.read(RM.GL_REG["EXT_STATUS"]) & 1)
+    u0 = e.read(RM.addr("OUT", 0))
+    e.write(RM.addr("SP", 0), to_q(20.0))                 # big step, far from saturation of a 0.5 slew
+    start(e, 0b001)
+    assert e.read(RM.GL_REG["EXT_STATUS"]) & 1             # SLW set
+    du = (e.read(RM.addr("OUT", 0)) - u0) & 0xFFFFFFFF
+    assert du == to_q(0.5)                                 # exactly one slew step

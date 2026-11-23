@@ -116,7 +116,7 @@ module tb_pid_mmio;
         begin_case(1);
         brd(CTRL); check(rd, 32'h0000_7770, "CTRL reset");
         brd(STAT); check(rd, 32'h0000_0070, "STATUS reset");
-        brd(IDR);  check(rd, 32'h5049_4410, "ID");
+        brd(IDR);  check(rd, 32'h5049_4411, "ID");
         brd(CYC);  check(rd, 32'h0, "CYCLE_LAST reset");
         for (i = 4; i < 16; i = i + 1) begin brd(4 * i); check(rd, 0, "reserved global = 0"); end
         for (k = 0; k < 3; k = k + 1) for (w = 0; w < 16; w = w + 1) begin brd(ca(k, w)); check(rd, 0, "channel reg = 0"); end
@@ -134,7 +134,7 @@ module tb_pid_mmio;
         end
         for (k = 0; k < 3; k = k + 1) for (w = 12; w < 16; w = w + 1) begin brd(ca(k, w)); check(rd, 0, "RO unchanged"); end
         for (k = 0; k < 3; k = k + 1) begin brd(ca(k, 10)); check(rd, 0, "OUT unchanged"); end
-        bwr(IDR, 32'h0); brd(IDR); check(rd, 32'h5049_4410, "ID unchanged");
+        bwr(IDR, 32'h0); brd(IDR); check(rd, 32'h5049_4411, "ID unchanged");
         bwr(CYC, 32'hFFFF_FFFF); brd(CYC); check(rd, 0, "CYCLE_LAST unchanged");
         for (i = 4; i < 16; i = i + 1) begin bwr(4 * i, 32'hFFFF_FFFF); brd(4 * i); check(rd, 0, "reserved reads 0"); end
         brd(ca(0, 0)); check(rd, 32'h0001_0000, "RW KP kept");
@@ -192,7 +192,7 @@ module tb_pid_mmio;
         start(3'b001);
         wait_done;
         check(rd[2], 1'b0, "no START_ERR for ch0 only");
-        brd(CYC); check(rd, 12, "CYCLE_LAST = 12");
+        brd(CYC); check(rd, 14, "CYCLE_LAST = 14");
         brd(ca(0, 10)); check(rd != 0, 1'b1, "ch0 computed (OUT != 0)");
         end_case;
 
@@ -201,7 +201,7 @@ module tb_pid_mmio;
         setup_ch(0); setup_ch(1); setup_ch(2);
         start(3'b101);
         wait_done;
-        brd(CYC); check(rd, 24, "CYCLE_LAST = 24");
+        brd(CYC); check(rd, 28, "CYCLE_LAST = 28");
         brd(ca(1, 10)); check(rd, 0, "ch1 OUT kept"); brd(ca(1, 11)); check(rd, 0, "ch1 I kept");
         brd(ca(0, 10)); check(rd != 0, 1'b1, "ch0 computed"); brd(ca(2, 10)); check(rd != 0, 1'b1, "ch2 computed");
         brd(STAT); check(rd[6:4], 3'b010, "FIRST: only ch1 still set");
@@ -242,12 +242,109 @@ module tb_pid_mmio;
             check(rd[0], 1'b1, "BUSY while DONE = 0");
             polls = polls + 1; brd(STAT);
         end
-        check(polls, 12, "12 reads with DONE = 0");
+        check(polls, 14, "14 reads with DONE = 0");
         check(rd[0], 1'b0, "BUSY = 0 with DONE");
-        brd(CYC); check(rd, 12, "CYCLE_LAST");
+        brd(CYC); check(rd, 14, "CYCLE_LAST");
         end_case;
 
-        $display("RESULT tb_pid_mmio cases=8 failed=%0d checks=%0d", total_fail, checks);
+        //---------------------------------------------------------------- 9: bank 1 read/write and reset values
+        hw_reset; begin_case(9);
+        bwr(8'h20, 32'h1);                                         // BANK = 1
+        for (k = 0; k < 3; k = k + 1) begin
+            brd(ca(k, 0)); check(rd, 32'h0001_0000, "BETA reset 1.0");
+            brd(ca(k, 1)); check(rd, 32'h0, "SLEW_R reset 0");
+            brd(ca(k, 2)); check(rd, 32'h0, "U_PREV reset 0");
+            for (w = 3; w < 16; w = w + 1) begin
+                brd(ca(k, w)); check(rd, 32'h0, "unused bank 1 = 0");
+            end
+        end
+        bwr(ca(0, 0), 32'h0002_0000); brd(ca(0, 0)); check(rd, 32'h0002_0000, "BETA write");
+        bwr(ca(0, 1), 32'h0000_1000); brd(ca(0, 1)); check(rd, 32'h0000_1000, "SLEW_R write");
+        bwr(ca(0, 2), 32'h0005_0000); brd(ca(0, 2)); check(rd, 32'h0005_0000, "U_PREV write");
+        bwr(8'h20, 32'h0);                                         // switch back to bank 0
+        brd(ca(0, 0)); check(rd, 32'h0, "bank 0 KP clean");
+        end_case;
+
+        //---------------------------------------------------------------- 10: reserved global registers
+        hw_reset; begin_case(10);
+        for (i = 4; i < 8; i = i + 1) begin
+            brd(4 * i); check(rd, 32'h0, "reserved global 0x10-0x1C reads 0");
+            bwr(4 * i, 32'hFFFF_FFFF); brd(4 * i); check(rd, 32'h0, "reserved global write dropped");
+        end
+        for (i = 13; i < 16; i = i + 1) begin
+            brd(4 * i); check(rd, 32'h0, "reserved global 0x34-0x3C reads 0");
+            bwr(4 * i, 32'hFFFF_FFFF); brd(4 * i); check(rd, 32'h0, "reserved global write dropped");
+        end
+        brd(STAT); check(rd[3], 1'b0, "no WERR from reserved writes");
+        end_case;
+
+        //---------------------------------------------------------------- 11: SHADOW_EN and COMMIT
+        hw_reset; begin_case(11);
+        setup_ch(0);
+        bwr(8'h20, 32'h2);                                         // SHADOW_EN = 1
+        start(3'b001); wait_done; bwr(STAT, 32'h2);
+        brd(ca(0, 10)); r1_out = rd;                               // OUT with initial KP
+        bwr(ca(0, 0), 32'h0005_0000);                              // new KP in shadow
+        brd(ca(0, 0)); check(rd, 32'h0005_0000, "KP reads shadow");
+        start(3'b001); wait_done; bwr(STAT, 32'h2);
+        brd(ca(0, 10)); check(rd, r1_out, "OUT unchanged without COMMIT");
+        bwr(8'h20, 32'h6);                                         // SHADOW_EN = 1, COMMIT = 1
+        start(3'b001); wait_done; bwr(STAT, 32'h2);
+        brd(ca(0, 10)); check(rd != r1_out, 1'b1, "OUT changed after COMMIT");
+        end_case;
+
+        //---------------------------------------------------------------- 12: COMMIT while BUSY
+        hw_reset; begin_case(12);
+        setup_ch(0);
+        bwr(8'h20, 32'h2);                                         // SHADOW_EN = 1
+        bwr(ca(0, 0), 32'h0005_0000);                              // new KP in shadow
+        start(3'b001);
+        bwr(8'h20, 32'h6);                                         // COMMIT while BUSY
+        brd(8'h30); check(rd[4], 1'b1, "PEND set while BUSY");
+        brd(STAT); check(rd[3], 1'b0, "no WERR from COMMIT while BUSY");
+        wait_done;
+        brd(8'h30); check(rd[4], 1'b0, "PEND cleared after DONE");
+        bwr(STAT, 32'h2);
+        end_case;
+
+        //---------------------------------------------------------------- 13: CFG_ERR on SLEW_EN and SLEW_R < 0
+        hw_reset; begin_case(13);
+        setup_ch(0);
+        bwr(8'h20, 32'h1);                                         // BANK = 1
+        bwr(ca(0, 1), 32'hFFFF_FFFF);                              // SLEW_R = -1 < 0
+        bwr(8'h20, 32'h0000_1000);                                 // SLEW_EN[0] = 1, BANK = 0
+        brd(STAT); check(rd[20], 1'b1, "CFG_ERR set for negative SLEW_R");
+        start(3'b001); wait_done;
+        check(rd[1], 1'b1, "DONE set"); check(rd[2], 1'b1, "START_ERR set");
+        brd(CYC); check(rd, 0, "CYCLE_LAST = 0 when refused");
+        bwr(STAT, 32'h6);                                          // clear DONE, START_ERR
+        end_case;
+
+        //---------------------------------------------------------------- 14: SOFT_RST clears U_PREV
+        hw_reset; begin_case(14);
+        bwr(8'h20, 32'h1);                                         // BANK = 1
+        bwr(ca(0, 2), 32'h0000_1234);                              // U_PREV preset
+        brd(ca(0, 2)); check(rd, 32'h0000_1234, "U_PREV preset stored");
+        bwr(8'h20, 32'h0);
+        bwr(CTRL, {17'd0, 3'b111, 1'b0, 3'b111, 1'b0, 3'b001, 4'd0} | 32'h2);  // SOFT_RST
+        bwr(8'h20, 32'h1);                                         // BANK = 1
+        brd(ca(0, 2)); check(rd, 32'h0, "U_PREV cleared by SOFT_RST");
+        bwr(8'h20, 32'h0);
+        end_case;
+
+        //---------------------------------------------------------------- 15: EXT_STATUS.SLW
+        hw_reset; begin_case(15);
+        setup_ch(0);
+        start(3'b001); wait_done; bwr(STAT, 32'h2);                 // step 1 (FIRST)
+        bwr(8'h20, 32'h1);                                         // BANK = 1
+        bwr(ca(0, 1), 32'h0001_0000);                              // SLEW_R = 1.0
+        bwr(8'h20, 32'h0000_1000);                                 // SLEW_EN[0] = 1, BANK = 0
+        bwr(ca(0, 8), 32'h0064_0000);                              // SP = 100.0 (big step)
+        start(3'b001); wait_done; bwr(STAT, 32'h2);
+        brd(8'h30); check(rd[0], 1'b1, "EXT_STATUS.SLW set");
+        end_case;
+
+        $display("RESULT tb_pid_mmio cases=15 failed=%0d checks=%0d", total_fail, checks);
         if (total_fail == 0) $display("[PASS] tb_pid_mmio");
         else                 $display("[FAIL] tb_pid_mmio");
         $finish;

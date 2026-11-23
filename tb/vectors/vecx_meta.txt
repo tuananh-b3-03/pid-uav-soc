@@ -1,0 +1,40 @@
+golden_version 1.1
+seed 20261105
+n_steps 8467
+cfg_words 14
+in_words 2
+exp_words 6
+section dx_spw 26
+section dx_ff 26
+section dx_slew 26
+section dx_comb_0 21
+section dx_comb_1 21
+section dx_comb_2 21
+section dx_comb_3 21
+section dx_comb_4 21
+section dx_comb_5 21
+section dx_comb_6 21
+section dx_comb_7 21
+section dx_beta_0 21
+section dx_beta_5 21
+section dx_beta_10 21
+section dx_beta_20 21
+section dx_ff_sat_pos 13
+section dx_ff_sat_neg 13
+section dx_ff_aw_trig 13
+section dx_ff_aw_untrig 13
+section dx_slew_pos 21
+section dx_slew_neg 21
+section dx_slew_zero 13
+section dx_slew_first 11
+section dx_slew_preset 12
+section dx_ovf_rw 1
+section dx_ovf_ep 1
+section dx_ovf_pdf 1
+section dx_ovf_slo 2
+section dx_ovf_shi 2
+section randx 4752
+section randx_wild 248
+section cl_x_roll 1000
+section cl_x_pitch 1000
+section cl_x_yaw 1000

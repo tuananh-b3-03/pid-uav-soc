@@ -3,12 +3,12 @@
 Hai nguồn số liệu:
 
   python model/w10_ledtest.py --log tb/transcript            # dòng "LEDTEST,..." từ ModelSim hoặc UART
-  python model/w10_ledtest.py --set id_lo=0x4410 id_hi=0x5049 cyc3=36 cyc1=12 hw3_min=69 hw3_max=69 \
+  python model/w10_ledtest.py --set id_lo=0x4411 id_hi=0x5049 cyc3=42 cyc1=14 hw3_min=69 hw3_max=69 \
                                     hw1_min=26 hw1_max=26 total=0 magic=0xA55A      # giá trị đọc từ LEDR
 
 Tên mục (cùng thứ tự SW[3:0] của ledtest.c): id_lo id_hi cyc3 cyc1 hw3_min hw3_max hw1_min hw1_max
 err3 err1 status_err cyc_bad ovh n total magic. Mục nào không đưa vào thì bỏ qua (in "—").
-Giá trị kỳ vọng: ID 0x50494410, CYCLE_LAST 36 / 12, HW3 và HW1 lấy từ results/w8_hw_loop.csv (ModelSim, F7)
+Giá trị kỳ vọng: ID 0x50494411, CYCLE_LAST 42 / 14, HW3 và HW1 lấy từ results/w8_hw_loop.csv (ModelSim, F7)
 nếu có, các số đếm lỗi = 0, n = 64, magic = 0xA55A.
 
 Kết quả ghi results/w10_board_ledtest.csv (nguồn board-led / board-uart) hoặc results/w10_ledtest_sim.csv (nguồn
@@ -33,10 +33,10 @@ RES = ROOT / "results"
 
 # (tên, mô tả, kỳ vọng mặc định)
 ITEMS = [
-    ("id_lo", "ID[15:0]", 0x4410),
+    ("id_lo", "ID[15:0]", 0x4411),
     ("id_hi", "ID[31:16]", 0x5049),
-    ("cyc3", "CYCLE_LAST 3 kênh", 36),
-    ("cyc1", "CYCLE_LAST 1 kênh", 12),
+    ("cyc3", "CYCLE_LAST 3 kênh", 42),
+    ("cyc1", "CYCLE_LAST 1 kênh", 14),
     ("hw3_min", "HW3 nhỏ nhất (chu kỳ)", 69),
     ("hw3_max", "HW3 lớn nhất (chu kỳ)", 69),
     ("hw1_min", "HW1 nhỏ nhất (chu kỳ)", 26),

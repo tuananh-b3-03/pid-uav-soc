@@ -64,11 +64,11 @@ RESULTS = ROOT / "results"
 SYNC = 0xA5
 T_PING, T_CFG, T_STEP, T_RESET, T_CFG_LIVE, T_READY, T_ERR = 0x01, 0x02, 0x03, 0x04, 0x05, 0x80, 0xFF
 ERR_NAMES = {1: "CRC", 2: "LEN", 3: "TYPE", 4: "OVERRUN", 5: "NOPID"}
-PID_ID = 0x50494410
+PID_ID = 0x50494411
 ST_BUSY, ST_DONE, ST_START_ERR, ST_WERR = 1 << 0, 1 << 1, 1 << 2, 1 << 3
 ST_FLAGS = 0x00077700            # SAT[10:8] | AWF[14:12] | OVF[18:16]: so với Golden
 ST_CFG_ERR = 0x00700000
-CYCLE_3CH = 36
+CYCLE_3CH = 42
 
 
 def _crc8_table() -> list[int]:
