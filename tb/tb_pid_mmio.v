@@ -12,6 +12,9 @@
 `default_nettype none
 
 module tb_pid_mmio;
+    // P2: cycles per channel of the RTL under test (+cpc=<n>, default = locked v1.1 schedule)
+    integer cpc;
+    initial if (!$value$plusargs("cpc=%d", cpc)) cpc = 14;
 
     reg        clk = 1'b0, rst_n = 1'b0;
     reg        sel = 1'b0, we = 1'b0, re = 1'b0;
@@ -193,7 +196,7 @@ module tb_pid_mmio;
         start(3'b001);
         wait_done;
         check(rd[2], 1'b0, "no START_ERR for ch0 only");
-        brd(CYC); check(rd, 14, "CYCLE_LAST = 14");
+        brd(CYC); check(rd, cpc, "CYCLE_LAST = cpc");
         brd(ca(0, 10)); check(rd != 0, 1'b1, "ch0 computed (OUT != 0)");
         end_case;
 
@@ -202,7 +205,7 @@ module tb_pid_mmio;
         setup_ch(0); setup_ch(1); setup_ch(2);
         start(3'b101);
         wait_done;
-        brd(CYC); check(rd, 28, "CYCLE_LAST = 28");
+        brd(CYC); check(rd, 2 * cpc, "CYCLE_LAST = 2 cpc");
         brd(ca(1, 10)); check(rd, 0, "ch1 OUT kept"); brd(ca(1, 11)); check(rd, 0, "ch1 I kept");
         brd(ca(0, 10)); check(rd != 0, 1'b1, "ch0 computed"); brd(ca(2, 10)); check(rd != 0, 1'b1, "ch2 computed");
         brd(STAT); check(rd[6:4], 3'b010, "FIRST: only ch1 still set");
@@ -243,9 +246,9 @@ module tb_pid_mmio;
             check(rd[0], 1'b1, "BUSY while DONE = 0");
             polls = polls + 1; brd(STAT);
         end
-        check(polls, 14, "14 reads with DONE = 0");
+        check(polls, cpc, "cpc reads with DONE = 0");
         check(rd[0], 1'b0, "BUSY = 0 with DONE");
-        brd(CYC); check(rd, 14, "CYCLE_LAST");
+        brd(CYC); check(rd, cpc, "CYCLE_LAST");
         end_case;
 
         //---------------------------------------------------------------- 9: bank 1 read/write and reset values
