@@ -16,8 +16,14 @@ Quy tắc chung:
 | `0x00` | **CTRL** | RW | `0x0000_7770` | Điều khiển chung |
 | `0x04` | **STATUS** | hỗn hợp | `0x0000_0070` | Trạng thái và cờ |
 | `0x08` | **CYCLE_LAST** | RO | `0x0000_0000` | Số chu kỳ BUSY = 1 của lần tính gần nhất (REQ-01) |
-| `0x0C` | **ID** | RO | `0x5049_4410` | Hằng 0x5049_4410: "PID" + phiên bản Golden 1.0 |
-| `0x10`–`0x3C` | — | — | `0` | Dự trữ |
+| `0x0C` | **ID** | RO | `0x5049_4411` | Hằng 0x5049_4411: "PID" + phiên bản Golden 1.1 |
+| `0x20` | **EXT_CTRL** | RW | `0x0000_0000` | Điều khiển mở rộng v1.1 |
+| `0x24` | **FF0** | RW | `0x0000_0000` | Feedforward kênh 0 (ROLL); ghi mỗi bước như SP, không qua shadow |
+| `0x28` | **FF1** | RW | `0x0000_0000` | Feedforward kênh 1 (PITCH) |
+| `0x2C` | **FF2** | RW | `0x0000_0000` | Feedforward kênh 2 (YAW) |
+| `0x30` | **EXT_STATUS** | RO | `0x0000_0000` | Trạng thái mở rộng v1.1 |
+| `0x10`–`0x1C` | — | — | `0` | Dự trữ |
+| `0x34`–`0x3C` | — | — | `0` | Dự trữ |
 
 ### CTRL (`0x00`)
 
@@ -45,6 +51,26 @@ Quy tắc chung:
 | 22:20 | CFG_ERR | RO | 0b000 | Bit k (tổ hợp, cập nhật liên tục): OUT_MIN > OUT_MAX hoặc I_MIN > I_MAX ở kênh k |
 | còn lại | — | — | 0 | Dự trữ |
 
+### EXT_CTRL (`0x20`)
+
+| Bit | Trường | Quyền | Reset | Mô tả |
+| --- | --- | --- | --- | --- |
+| 0 | BANK | RW | 0 | 0: 16 word mỗi kênh là bank 0 (v1.0); 1: bank 1 (BETA, SLEW_R, U_PREV) |
+| 1 | SHADOW_EN | RW | 0 | 1: ghi hệ số (KP…I_MIN, BETA, SLEW_R) vào bản shadow, đọc trả shadow; bản đang dùng chỉ đổi khi COMMIT. 0: ghi vào cả hai (như v1.0) |
+| 2 | COMMIT | W1 (tự xóa, đọc 0) | 0 | Ghi 1: chép shadow → bản đang dùng (cả 3 kênh, nguyên tử). Được nhận cả khi BUSY (ngoại lệ D15, không bật WERR): khi đó chờ tới cuối lần tính (EXT_STATUS.PEND) |
+| 6:4 | SPW_EN | RW | 0b000 | Bit k: setpoint weighting kênh k, P = KP·(BETA·SP − MEAS) |
+| 10:8 | FF_EN | RW | 0b000 | Bit k: cộng FFk vào P + D trước anti-windup và kẹp |
+| 14:12 | SLEW_EN | RW | 0b000 | Bit k: giới hạn |OUT − U_PREV| ≤ SLEW_R (bỏ qua ở lần FIRST) |
+| còn lại | — | — | 0 | Dự trữ |
+
+### EXT_STATUS (`0x30`)
+
+| Bit | Trường | Quyền | Reset | Mô tả |
+| --- | --- | --- | --- | --- |
+| 2:0 | SLW | RO | 0b000 | Bit k: lần tính gần nhất của kênh k bị slew limiter cắt |
+| 4 | PEND | RO | 0 | 1: có COMMIT đang chờ lần tính hiện tại kết thúc |
+| còn lại | — | — | 0 | Dự trữ |
+
 ## Một kênh (16 word)
 
 Địa chỉ = `PID_BASE + 0x40·(k+1) + offset`, k = 0 ROLL, 1 PITCH, 2 YAW.
@@ -67,6 +93,24 @@ Quy tắc chung:
 | +0x34 | `0x74` | `0xB4` | `0xF4` | **Y_PREV** | RO | Q16.16 | y của lần tính trước |
 | +0x38 | `0x78` | `0xB8` | `0xF8` | **P_DBG** | RO | Q16.16 | Khâu P của lần tính gần nhất (debug, so vector) |
 | +0x3C | `0x7C` | `0xBC` | `0xFC` | **E_PREV** | RO | Q16.16 | e của lần tính trước (dùng khi D_SRC = 0) |
+
+## Bank 1 của một kênh (v1.1, `EXT_CTRL.BANK` = 1)
+
+Cùng địa chỉ kênh; các word không liệt kê đọc 0, ghi bị bỏ. BETA và SLEW_R nằm trong bộ shadow + COMMIT cùng KP, KI_TS, KD_A, KD_B, OUT_MAX, OUT_MIN, I_MAX, I_MIN.
+
+| Offset | ROLL (k=0) | PITCH (k=1) | YAW (k=2) | Tên | Quyền | Định dạng | Reset | Mô tả |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| +0x00 | `0x40` | `0x80` | `0xC0` | **BETA** | RW | Q16.16 | `0x0001_0000` | Trọng số setpoint β của khâu P (shadow) |
+| +0x04 | `0x44` | `0x84` | `0xC4` | **SLEW_R** | RW | Q16.16 | `0x0000_0000` | Bước đổi tối đa của OUT mỗi lần tính, ≥ 0 (< 0 khi SLEW_EN → CFG_ERR) (shadow) |
+| +0x08 | `0x48` | `0x88` | `0xC8` | **U_PREV** | RW | Q16.16 | `0x0000_0000` | OUT của lần tính trước (state). Ghi = preset; SOFT_RST xóa về 0 |
+
+## Cập nhật gain nguyên tử (v1.1)
+
+```c
+PID_EXT_CTRL |= PID_EXT_CTRL_SHADOW_EN;          // một lần lúc khởi động
+PID_KP(0) = kp; PID_KI_TS(0) = ki; /* ... */     // ghi vào shadow, bản đang dùng không đổi
+PID_EXT_CTRL |= PID_EXT_CTRL_COMMIT;             // cả bộ đổi cùng lúc, kể cả khi đang BUSY (chờ)
+```
 
 ## Trình tự firmware mỗi vòng 1 kHz
 

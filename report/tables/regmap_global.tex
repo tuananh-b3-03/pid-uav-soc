@@ -25,7 +25,20 @@ Offset & Tên / trường & Quyền & Reset & Mô tả \\
  & \quad OVF [18:16] & RO &  & Bit k: có phép toán bão hòa trong lần tính gần nhất của kênh k (chẩn đoán, D5) \\
  & \quad CFG\_ERR [22:20] & RO &  & Bit k (tổ hợp, cập nhật liên tục): OUT\_MIN $>$ OUT\_MAX hoặc I\_MIN $>$ I\_MAX ở kênh k \\
 \texttt{0x08} & \textbf{CYCLE\_LAST} & RO & \texttt{0x0000\_0000} & Số chu kỳ BUSY = 1 của lần tính gần nhất (REQ-01) \\
-\texttt{0x0C} & \textbf{ID} & RO & \texttt{0x5049\_4410} & Hằng 0x5049\_4410: "PID" + phiên bản Golden 1.0 \\
+\texttt{0x0C} & \textbf{ID} & RO & \texttt{0x5049\_4411} & Hằng 0x5049\_4411: "PID" + phiên bản Golden 1.1 \\
+\texttt{0x20} & \textbf{EXT\_CTRL} & RW & \texttt{0x0000\_0000} & Điều khiển mở rộng v1.1 \\
+ & \quad BANK [0] & RW &  & 0: 16 word mỗi kênh là bank 0 (v1.0); 1: bank 1 (BETA, SLEW\_R, U\_PREV) \\
+ & \quad SHADOW\_EN [1] & RW &  & 1: ghi hệ số (KP…I\_MIN, BETA, SLEW\_R) vào bản shadow, đọc trả shadow; bản đang dùng chỉ đổi khi COMMIT. 0: ghi vào cả hai (như v1.0) \\
+ & \quad COMMIT [2] & W1 &  & Ghi 1: chép shadow $\rightarrow$ bản đang dùng (cả 3 kênh, nguyên tử). Được nhận cả khi BUSY (ngoại lệ D15, không bật WERR): khi đó chờ tới cuối lần tính (EXT\_STATUS.PEND) \\
+ & \quad SPW\_EN [6:4] & RW &  & Bit k: setpoint weighting kênh k, P = KP$\cdot$(BETA$\cdot$SP − MEAS) \\
+ & \quad FF\_EN [10:8] & RW &  & Bit k: cộng FFk vào P + D trước anti-windup và kẹp \\
+ & \quad SLEW\_EN [14:12] & RW &  & Bit k: giới hạn $|$OUT − U\_PREV$|$ $\le$ SLEW\_R (bỏ qua ở lần FIRST) \\
+\texttt{0x24} & \textbf{FF0} & RW & \texttt{0x0000\_0000} & Feedforward kênh 0 (ROLL); ghi mỗi bước như SP, không qua shadow \\
+\texttt{0x28} & \textbf{FF1} & RW & \texttt{0x0000\_0000} & Feedforward kênh 1 (PITCH) \\
+\texttt{0x2C} & \textbf{FF2} & RW & \texttt{0x0000\_0000} & Feedforward kênh 2 (YAW) \\
+\texttt{0x30} & \textbf{EXT\_STATUS} & RO & \texttt{0x0000\_0000} & Trạng thái mở rộng v1.1 \\
+ & \quad SLW [2:0] & RO &  & Bit k: lần tính gần nhất của kênh k bị slew limiter cắt \\
+ & \quad PEND [4] & RO &  & 1: có COMMIT đang chờ lần tính hiện tại kết thúc \\
 \bottomrule
 \end{tabularx}
 \end{table}

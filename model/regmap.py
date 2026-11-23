@@ -9,9 +9,13 @@ Sinh ra (không sửa tay các file này):
     report/tables/regmap_global.tex, regmap_channel.tex
 
 Cửa sổ 256 B tại PID_BASE = 0x0002_0000 (docs/spec.md mục 1.1):
-    0x00–0x3F  khối chung (CTRL, STATUS, CYCLE_LAST, ID; còn lại dự trữ)
+    0x00–0x3F  khối chung (CTRL, STATUS, CYCLE_LAST, ID; v1.1: EXT_CTRL, FF0–FF2, EXT_STATUS ở 0x20–0x30)
     0x40–0x7F  kênh 0 ROLL      0x80–0xBF  kênh 1 PITCH      0xC0–0xFF  kênh 2 YAW
 Mỗi kênh 16 word, cùng bố cục; E_PREV ở +0x3C đúng như ghi chú D8/D11.
+
+v1.1 (P1): cửa sổ vẫn 256 B (bản đồ địa chỉ SoC không đổi, ghép được với uav-soc-enhanced: 0x10–0x1C để trống cho
+timer E1 của enhanced). Thanh ghi mở rộng của kênh nằm ở BANK 1: EXT_CTRL.BANK = 1 thì 16 word của mỗi kênh là
+CHANNEL_X (BETA, SLEW_R, U_PREV) thay cho CHANNEL. Khối chung không đổi theo bank.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ WINDOW = 0x100
 N_CH = 3
 CH_NAMES = ("ROLL", "PITCH", "YAW")
 CH_STRIDE = 0x40
-ID_VALUE = 0x5049_4410          # "PID" + phiên bản Golden 1.0 (0x10)
+ID_VALUE = 0x5049_4411          # "PID" + phiên bản Golden 1.1 (0x11)
 
 
 def ch_base(k: int) -> int:
@@ -110,9 +114,32 @@ GLOBAL = (
     CTRL,
     STATUS,
     Reg("CYCLE_LAST", 0x08, "RO", "uint32", "Số chu kỳ BUSY = 1 của lần tính gần nhất (REQ-01)"),
-    Reg("ID", 0x0C, "RO", "hex", 'Hằng 0x5049_4410: "PID" + phiên bản Golden 1.0', reset=ID_VALUE),
+    Reg("ID", 0x0C, "RO", "hex", 'Hằng 0x5049_4411: "PID" + phiên bản Golden 1.1', reset=ID_VALUE),
 )
-RESERVED_GLOBAL = (0x10, 0x3C)       # đọc 0, ghi bị bỏ
+
+# --- v1.1 (P1) ---
+EXT_CTRL = Reg("EXT_CTRL", 0x20, "RW", "bit field", "Điều khiển mở rộng v1.1", (
+    Field("BANK", 0, 1, "RW", 0, "0: 16 word mỗi kênh là bank 0 (v1.0); 1: bank 1 (BETA, SLEW_R, U_PREV)"),
+    Field("SHADOW_EN", 1, 1, "RW", 0, "1: ghi hệ số (KP…I_MIN, BETA, SLEW_R) vào bản shadow, đọc trả shadow; bản đang "
+          "dùng chỉ đổi khi COMMIT. 0: ghi vào cả hai (như v1.0)"),
+    Field("COMMIT", 2, 1, "W1", 0, "Ghi 1: chép shadow → bản đang dùng (cả 3 kênh, nguyên tử). Được nhận cả khi BUSY "
+          "(ngoại lệ D15, không bật WERR): khi đó chờ tới cuối lần tính (EXT_STATUS.PEND)"),
+    Field("SPW_EN", 4, 3, "RW", 0, "Bit k: setpoint weighting kênh k, P = KP·(BETA·SP − MEAS)"),
+    Field("FF_EN", 8, 3, "RW", 0, "Bit k: cộng FFk vào P + D trước anti-windup và kẹp"),
+    Field("SLEW_EN", 12, 3, "RW", 0, "Bit k: giới hạn |OUT − U_PREV| ≤ SLEW_R (bỏ qua ở lần FIRST)"),
+))
+EXT_STATUS = Reg("EXT_STATUS", 0x30, "RO", "bit field", "Trạng thái mở rộng v1.1", (
+    Field("SLW", 0, 3, "RO", 0, "Bit k: lần tính gần nhất của kênh k bị slew limiter cắt"),
+    Field("PEND", 4, 1, "RO", 0, "1: có COMMIT đang chờ lần tính hiện tại kết thúc"),
+))
+GLOBAL = GLOBAL + (
+    EXT_CTRL,
+    Reg("FF0", 0x24, "RW", "Q16.16", "Feedforward kênh 0 (ROLL); ghi mỗi bước như SP, không qua shadow"),
+    Reg("FF1", 0x28, "RW", "Q16.16", "Feedforward kênh 1 (PITCH)"),
+    Reg("FF2", 0x2C, "RW", "Q16.16", "Feedforward kênh 2 (YAW)"),
+    EXT_STATUS,
+)
+RESERVED_GLOBAL = ((0x10, 0x1C), (0x34, 0x3C))   # đọc 0, ghi bị bỏ (0x10–0x1C: timer E1 của uav-soc-enhanced)
 
 # ------------------------------------------------------------------------------------------------
 # Một kênh (offset tương đối so với ch_base(k))
@@ -136,7 +163,16 @@ CHANNEL = (
     Reg("E_PREV", 0x3C, "RO", "Q16.16", "e của lần tính trước (dùng khi D_SRC = 0)"),
 )
 
+# v1.1: bank 1 của mỗi kênh (EXT_CTRL.BANK = 1), offset tương đối so với ch_base(k)
+CHANNEL_X = (
+    Reg("BETA", 0x00, "RW", "Q16.16", "Trọng số setpoint β của khâu P (shadow)", reset=1 << 16),
+    Reg("SLEW_R", 0x04, "RW", "Q16.16", "Bước đổi tối đa của OUT mỗi lần tính, ≥ 0 (< 0 khi SLEW_EN → CFG_ERR) (shadow)"),
+    Reg("U_PREV", 0x08, "RW", "Q16.16", "OUT của lần tính trước (state). Ghi = preset; SOFT_RST xóa về 0"),
+)
+SHADOWED = ("KP", "KI_TS", "KD_A", "KD_B", "OUT_MAX", "OUT_MIN", "I_MAX", "I_MIN", "BETA", "SLEW_R")
+
 CH_REG = {r.name: r.off for r in CHANNEL}
+CHX_REG = {r.name: r.off for r in CHANNEL_X}
 GL_REG = {r.name: r.off for r in GLOBAL}
 CTRL_F = {f.name: f for f in CTRL.fields}
 STATUS_F = {f.name: f for f in STATUS.fields}
@@ -157,6 +193,11 @@ def all_regs() -> list[tuple[int, str, Reg]]:
     return sorted(out)
 
 
+def all_regs_x() -> list[tuple[int, str, Reg]]:
+    """Bank 1 (v1.1): offset tuyệt đối khi EXT_CTRL.BANK = 1."""
+    return sorted((ch_base(k) + r.off, f"{cn}_{r.name}", r) for k, cn in enumerate(CH_NAMES) for r in CHANNEL_X)
+
+
 def check() -> None:
     offs = [o for o, _, _ in all_regs()]
     assert len(offs) == len(set(offs)), "offset trùng"
@@ -167,6 +208,11 @@ def check() -> None:
             assert used & f.mask == 0, f"{r.name}.{f.name} chồng bit"
             used |= f.mask
     assert ch_base(N_CH - 1) + CH_REG["E_PREV"] == WINDOW - 4
+    xo = [o for o, _, _ in all_regs_x()]
+    assert len(xo) == len(set(xo)) and all(o % 4 == 0 and ch_base(0) <= o < WINDOW for o in xo), "bank 1 lỗi"
+    for lo, hi in RESERVED_GLOBAL:
+        assert not any(lo <= r.off <= hi for r in GLOBAL), "thanh ghi trong vùng dự trữ"
+    assert all(n in CH_REG or n in CHX_REG for n in SHADOWED)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -196,7 +242,8 @@ def gen_md() -> str:
          "| Offset | Tên | Quyền | Reset | Mô tả |", "| --- | --- | --- | --- | --- |"]
     for r in GLOBAL:
         L.append(f"| `0x{r.off:02X}` | **{r.name}** | {ACC_VN[r.access]} | `{hx(r.reset_value)}` | {r.desc} |")
-    L.append(f"| `0x{RESERVED_GLOBAL[0]:02X}`–`0x{RESERVED_GLOBAL[1]:02X}` | — | — | `0` | Dự trữ |")
+    for lo, hi in RESERVED_GLOBAL:
+        L.append(f"| `0x{lo:02X}`–`0x{hi:02X}` | — | — | `0` | Dự trữ |")
     for r in GLOBAL:
         if not r.fields:
             continue
@@ -215,6 +262,20 @@ def gen_md() -> str:
     for r in CHANNEL:
         cols = " | ".join(f"`0x{ch_base(k) + r.off:02X}`" for k in range(N_CH))
         L.append(f"| +0x{r.off:02X} | {cols} | **{r.name}** | {r.access} | {r.fmt} | {r.desc} |")
+    L += ["", "## Bank 1 của một kênh (v1.1, `EXT_CTRL.BANK` = 1)", "",
+          "Cùng địa chỉ kênh; các word không liệt kê đọc 0, ghi bị bỏ. BETA và SLEW_R nằm trong bộ shadow + COMMIT "
+          f"cùng {', '.join(n for n in SHADOWED if n in CH_REG)}.", "",
+          "| Offset | " + " | ".join(f"{c} (k={k})" for k, c in enumerate(CH_NAMES)) +
+          " | Tên | Quyền | Định dạng | Reset | Mô tả |",
+          "| --- | " + " | ".join("---" for _ in CH_NAMES) + " | --- | --- | --- | --- | --- |"]
+    for r in CHANNEL_X:
+        cols = " | ".join(f"`0x{ch_base(k) + r.off:02X}`" for k in range(N_CH))
+        L.append(f"| +0x{r.off:02X} | {cols} | **{r.name}** | {r.access} | {r.fmt} | `{hx(r.reset)}` | {r.desc} |")
+    L += ["", "## Cập nhật gain nguyên tử (v1.1)", "", "```c",
+          "PID_EXT_CTRL |= PID_EXT_CTRL_SHADOW_EN;          // một lần lúc khởi động",
+          "PID_KP(0) = kp; PID_KI_TS(0) = ki; /* ... */     // ghi vào shadow, bản đang dùng không đổi",
+          "PID_EXT_CTRL |= PID_EXT_CTRL_COMMIT;             // cả bộ đổi cùng lúc, kể cả khi đang BUSY (chờ)",
+          "```"]
     L += ["", "## Trình tự firmware mỗi vòng 1 kHz", "", "```c",
           "PID_MEAS(0) = y_roll; PID_MEAS(1) = y_pitch; PID_MEAS(2) = y_yaw;   // SP chỉ ghi khi đổi",
           "PID_CTRL    = PID_CTRL_START | PID_CTRL_CH_EN_ALL | aw_dsrc_bits;",
@@ -234,6 +295,9 @@ def gen_c() -> str:
     L += ["", "/* Offset trong một kênh */"]
     for r in CHANNEL:
         L.append(f"#define PID_CH_OFF_{r.name:<13} 0x{r.off:02X}u")
+    L += ["", "/* Offset trong một kênh, bank 1 (EXT_CTRL.BANK = 1) */"]
+    for r in CHANNEL_X:
+        L.append(f"#define PID_CHX_OFF_{r.name:<12} 0x{r.off:02X}u")
     L += ["", "/* Kênh */"] + [f"#define PID_CH_{c:<18} {k}u" for k, c in enumerate(CH_NAMES)]
     L += ["", "/* Bit field */"]
     for r in GLOBAL:
@@ -251,9 +315,15 @@ def gen_c() -> str:
           "#define PID_CTRL             PID_R32(PID_OFF_CTRL)",
           "#define PID_STATUS           PID_R32(PID_OFF_STATUS)",
           "#define PID_CYCLE_LAST       PID_R32(PID_OFF_CYCLE_LAST)",
-          "#define PID_ID               PID_R32(PID_OFF_ID)"]
+          "#define PID_ID               PID_R32(PID_OFF_ID)",
+          "#define PID_EXT_CTRL         PID_R32(PID_OFF_EXT_CTRL)",
+          "#define PID_EXT_STATUS       PID_R32(PID_OFF_EXT_STATUS)",
+          "#define PID_FF(k)            PID_RS32(PID_OFF_FF0 + 4u * (k))"]
     for r in CHANNEL:
         L.append(f"#define PID_{r.name + '(k)':<17} PID_RS32(PID_CH_ADDR((k), PID_CH_OFF_{r.name}))")
+    L.append("/* bank 1: chỉ đúng khi EXT_CTRL.BANK = 1 */")
+    for r in CHANNEL_X:
+        L.append(f"#define PID_{r.name + '(k)':<17} PID_RS32(PID_CH_ADDR((k), PID_CHX_OFF_{r.name}))")
     L += ["", "#endif /* PID_REGS_H */", ""]
     return "\n".join(L)
 
@@ -268,6 +338,10 @@ def gen_vh() -> str:
     L += ["", "// Word index trong một kênh (addr[5:2]); kênh = addr[7:6] - 1"]
     for r in CHANNEL:
         L.append(f"`define PID_CW_{r.name:<13} 4'd{r.off >> 2}")
+    L += ["", "// v1.1: word index trong một kênh, bank 1 (EXT_CTRL.BANK = 1)"]
+    for r in CHANNEL_X:
+        L.append(f"`define PID_CXW_{r.name:<12} 4'd{r.off >> 2}")
+    L += [f"`define PID_BETA_RESET      32'h{CHANNEL_X[0].reset:08X}"]
     L += ["", "// Bit field: <REG>_<FIELD> = vị trí LSB, <REG>_<FIELD>_W = độ rộng"]
     for r in GLOBAL:
         for f in r.fields:
@@ -277,7 +351,11 @@ def gen_vh() -> str:
     L += ["", "// Bit i = 1: thanh ghi kênh có word index i là RW (ghi được từ bus khi không BUSY)",
           f"`define PID_CH_RW_MASK     16'h{rw:04X}"]
     L += [f"`define PID_STATUS_RESET    32'h{STATUS.reset_value:08X}",
-          f"`define PID_CTRL_RESET      32'h{CTRL.reset_value:08X}", "", "`endif", ""]
+          f"`define PID_CTRL_RESET      32'h{CTRL.reset_value:08X}"]
+    sh = sum(1 << (CH_REG[n] >> 2) for n in SHADOWED if n in CH_REG)
+    shx = sum(1 << (CHX_REG[n] >> 2) for n in SHADOWED if n in CHX_REG)
+    L += ["// v1.1: bit i = 1: word i của kênh (bank 0 / bank 1) thuộc bộ shadow + COMMIT",
+          f"`define PID_CH_SHADOW_MASK  16'h{sh:04X}", f"`define PID_CHX_SHADOW_MASK 16'h{shx:04X}", "", "`endif", ""]
     return "\n".join(L)
 
 
@@ -307,6 +385,9 @@ def gen_tex() -> tuple[str, str]:
              "llllX", ["Offset", "Tên / trường", "Quyền", "Reset", "Mô tả"], rows)
     rows = [[rf"\texttt{{+0x{r.off:02X}}}", rf"\textbf{{{tex_esc(r.name)}}}", r.access, r.fmt, tex_esc(r.desc)]
             for r in CHANNEL]
+    rows.append([r"\multicolumn{5}{l}{\textit{Bank 1 (EXT\_CTRL.BANK = 1, v1.1)}}"])
+    rows += [[rf"\texttt{{+0x{r.off:02X}}}", rf"\textbf{{{tex_esc(r.name)}}}", r.access, r.fmt, tex_esc(r.desc)]
+             for r in CHANNEL_X]
     c = wrap(r"Thanh ghi một kênh, địa chỉ $= 0x40\cdot(k+1) + $ offset (k = 0 ROLL, 1 PITCH, 2 YAW)",
              "tab:regmap-ch", "llllX", ["Offset", "Tên", "Quyền", "Định dạng", "Mô tả"], rows)
     return g, c

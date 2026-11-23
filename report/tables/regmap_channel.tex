@@ -24,6 +24,10 @@ Offset & Tên & Quyền & Định dạng & Mô tả \\
 \texttt{+0x34} & \textbf{Y\_PREV} & RO & Q16.16 & y của lần tính trước \\
 \texttt{+0x38} & \textbf{P\_DBG} & RO & Q16.16 & Khâu P của lần tính gần nhất (debug, so vector) \\
 \texttt{+0x3C} & \textbf{E\_PREV} & RO & Q16.16 & e của lần tính trước (dùng khi D\_SRC = 0) \\
+\multicolumn{5}{l}{\textit{Bank 1 (EXT\_CTRL.BANK = 1, v1.1)}} \\
+\texttt{+0x00} & \textbf{BETA} & RW & Q16.16 & Trọng số setpoint β của khâu P (shadow) \\
+\texttt{+0x04} & \textbf{SLEW\_R} & RW & Q16.16 & Bước đổi tối đa của OUT mỗi lần tính, ≥ 0 ($<$ 0 khi SLEW\_EN $\rightarrow$ CFG\_ERR) (shadow) \\
+\texttt{+0x08} & \textbf{U\_PREV} & RW & Q16.16 & OUT của lần tính trước (state). Ghi = preset; SOFT\_RST xóa về 0 \\
 \bottomrule
 \end{tabularx}
 \end{table}
