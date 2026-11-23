@@ -180,6 +180,11 @@ module tb_pid_core;
             ff_m[ch]  = c0_x[5];
             slw_m[ch] = c0_x[6];
 
+            // 0. SOFT_RST first (Golden: reset, then presets of I_STATE / U_PREV)
+            if (c0_x[0]) begin
+                bwr(8'h00, {17'd0, {2'b00, c0_x[2]} << ch, 1'b0, {2'b00, c0_x[1]} << ch, 1'b0, 3'b001 << ch, 4'd0} | 32'h2);
+            end
+
             // 1. Bank 1: BETA, SLEW_R, preset U_PREV
             bwr(8'h20, 32'h1);                       // BANK = 1
             bwr(caddr(ch, 0), vcfgx[j_x*14 + 10]);   // BETA
@@ -202,11 +207,6 @@ module tb_pid_core;
             // 3. Global: FFk and EXT_CTRL
             bwr(8'h24 + 4*ch, vcfgx[j_x*14 + 12]);     // FFk
             bwr(8'h20, {17'd0, slw_m, 1'b0, ff_m, 1'b0, spw_m, 4'd0}); // EXT_CTRL
-
-            // 4. SOFT_RST if requested
-            if (c0_x[0]) begin
-                bwr(8'h00, {17'd0, {2'b00, c0_x[2]} << ch, 1'b0, {2'b00, c0_x[1]} << ch, 1'b0, 3'b001 << ch, 4'd0} | 32'h2);
-            end
 
             // 5. START
             bwr(8'h00, {17'd0, {2'b00, c0_x[2]} << ch, 1'b0, {2'b00, c0_x[1]} << ch, 1'b0, 3'b001 << ch, 4'd0} | 32'h1);
