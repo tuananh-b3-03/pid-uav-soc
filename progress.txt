@@ -26,3 +26,9 @@ BÀN GIAO PHIÊN SAU (2026-11-24)
     kiểm thử enhanced → hỏi user trước khi merge vào master. File 4 lõi đều đã khác nhau → ghép tay, không git merge.
   - OpenLane: chạy từ terminal của user (`bash scripts/asic_flow.sh pid_engine --config <cfg> --tag <t>`) vì tác vụ nền
     của Claude Code bị hệ thống dừng khi thiếu RAM. Ảnh layout: `wsl bash scripts/asic/render_layout.sh`.
+
+2026-11-25 — merge PID v1.1 sang uav-soc-enhanced XONG
+  - enhanced master = 88f5f3f (fast-forward từ nhánh pid-v11, tag pid-v11-signoff). signoff PASS: setup 5.108 ns,
+    Fmax 69.28 MHz, 16 850 ALM (PID 3 961 ALM / 3 DSP); Questa + HIL E1-E4 Verilator 0 lệch; mutant 6/6.
+  - Phát hiện khi ghép: core v1.1 nạp trước kênh 0 ở cạnh START -> MEAS_EXT (E3) cần bypass meas_in vào ch_regs.
+  - Còn lại: build lại ảnh board enhanced (ledtest/hil/cam_npu vẫn là PID v1.0); báo cáo Ch.1-3, Ch.7 + chương ASIC/v1.1.
