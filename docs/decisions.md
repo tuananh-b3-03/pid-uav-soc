@@ -565,7 +565,7 @@ SoC F7 HW3 76 chu kỳ, CPU load 0,152 %; HIL RTL 7 400 bước, 0 lệch.
 | P2v1 bộ nhân 3 tầng | 456 802 | −8,51 | 44,7 | 15 |
 | P2v2 hai ALU | 474 707 | −13,28 | 52,0 | 13 |
 
-Quyết định: bỏ P2v1 và P2v2 (lưu ở tag `p2v1-archive`, `p2v2-archive`). Đường găng không ở bộ nhân mà ở bộ đếm bước `s` →
+Quyết định: bỏ P2v1 và P2v2 (đã xóa mã, chỉ giữ số liệu này). Đường găng không ở bộ nhân mà ở bộ đếm bước `s` →
 cây fanout → giải mã `case (s)` của mux toán hạng; thêm ALU làm mux rộng hơn nên tệ hơn. Shadow tốn ~22 % diện tích, giữ lại
 (tham số `SHADOW`, mặc định 1) để đủ tính năng.
 
@@ -586,7 +586,7 @@ hold ff −0,018 ns. Phân tích STA lại cùng layout ở 32 ns: setup đạt 
 | Công suất | 20 mW |
 | Còn lại (không chặn) | 4 223 cảnh báo slew, 695 cảnh báo cap |
 
-Số liệu: `results/asic_runs.csv`, `results/asic_final_metrics.json`, `results/asic_final_v11_sta32.csv`; ảnh
+Số liệu: `results/asic_runs.csv`, `results/asic_final_metrics.json`, `results/asic_final_v11_sta32.csv` (STA lại layout 30 ns, run đã xóa); ảnh
 `results/plots/asic_final_layout.png`. Bài học: máy 15 GB RAM chỉ chạy một OpenLane mỗi lúc; định tuyến chi tiết khi nghẽn
 mất > 2 giờ → khi dò phương án nên dừng ở STA sau global route.
 

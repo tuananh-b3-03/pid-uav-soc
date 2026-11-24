@@ -20,7 +20,7 @@ Tuần 11–12 cũng đã xong (theo results/, README chưa cập nhật):
   - Còn lại: merge sang uav-soc-enhanced (hỏi trước); báo cáo Ch.1–3, Ch.7 (tháng sau) + chương ASIC/v1.1.
 
 BÀN GIAO PHIÊN SAU (2026-11-24)
-  - Trạng thái: nhánh week3 sạch, mọi kết quả đã commit; tag p2v1-archive / p2v2-archive giữ 2 phương án đã bỏ.
+  - Trạng thái: nhánh week3 sạch, mọi kết quả đã commit; 2 phương án P2 đã xóa (số liệu ở D27).
   - Việc tiếp: merge PID v1.1 sang uav-soc-enhanced theo kế hoạch: nhánh mới `pid-v11` (không đụng master) → ghép
     Golden v1.1, regmap v1.1 (giữ timer 0x10–0x1C của enhanced), pid_core/pid_mmio, tb, vectors, sw driver → chạy
     kiểm thử enhanced → hỏi user trước khi merge vào master. File 4 lõi đều đã khác nhau → ghép tay, không git merge.
