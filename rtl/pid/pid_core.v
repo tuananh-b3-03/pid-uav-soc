@@ -77,39 +77,44 @@ module pid_core (
     //--------------------------------------------------------------------------
     localparam [3:0] S_LAST = 4'd13;
 
-    reg  [3:0] s;                         // step inside the channel, 0..13
-    reg  [1:0] ch;                        // channel being computed
-    reg  [2:0] en_q;
+    reg  [3:0]  s;                        // step inside the channel, 0..13
+    reg  [13:0] st;                       // one-hot step inside channel: st == (busy ? 1 << s : 0)
+    reg  [1:0]  ch;                       // channel being computed
+    reg  [2:0]  en_q;
 
     wire has_nxt = (ch == 2'd0 && (en_q[1] | en_q[2])) || (ch == 2'd1 && en_q[2]);
     wire [1:0] nxt = (ch == 2'd0 && en_q[1]) ? 2'd1 : 2'd2;
     wire [1:0] first_ch = en[0] ? 2'd0 : (en[1] ? 2'd1 : 2'd2);
 
-    assign last_cycle = busy && (s == S_LAST) && !has_nxt;
-    assign commit     = busy && (s == S_LAST);
+    assign last_cycle = st[13] && !has_nxt;
+    assign commit     = st[13];
     assign commit_ch  = ch;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             busy    <= 1'b0;
             s       <= 4'd0;
+            st      <= 14'd0;
             ch      <= 2'd0;
             en_q    <= 3'd0;
             cyc_cnt <= 8'd0;
         end else if (start) begin
             busy    <= 1'b1;
             s       <= 4'd0;
+            st      <= 14'd1;
             ch      <= first_ch;
             en_q    <= en;
             cyc_cnt <= 8'd0;
         end else if (busy) begin
             cyc_cnt <= cyc_cnt + 8'd1;
             if (s == S_LAST) begin
-                s <= 4'd0;
+                s  <= 4'd0;
+                st <= has_nxt ? 14'd1 : 14'd0;
                 if (has_nxt) ch <= nxt;
                 else         busy <= 1'b0;
             end else begin
-                s <= s + 4'd1;
+                s  <= s + 4'd1;
+                st <= st << 1;
             end
         end
     end
@@ -117,12 +122,13 @@ module pid_core (
     //--------------------------------------------------------------------------
     // Operands of the current channel (flat bus -> named words)
     //--------------------------------------------------------------------------
-    wire       pf_load = start | (busy && (s == S_LAST) && has_nxt);
+    wire       pf_load = start | (st[13] && has_nxt);
     wire [1:0] pf_ch   = start ? first_ch : nxt;
     wire       pf_clr  = start & srst[pf_ch];      // SOFT_RST + START in one write: state words read as 0
     reg signed [31:0] r_kp, r_kits, r_kda, r_kdb, r_omax, r_omin, r_imax, r_imin,
                       r_sp, r_meas, r_i, r_d, r_yprev, r_eprev;      // no reset: loaded before first use
     reg signed [31:0] r_beta, r_slewr, r_uprev, r_ff;
+    reg               r_spw, r_ff_en, r_slew;
 
     always @(posedge clk) begin
         if (pf_load) begin
@@ -144,15 +150,18 @@ module pid_core (
             r_slewr <= slewr_regs[pf_ch * 32 +: 32];
             r_uprev <= pf_clr ? 32'sd0 : uprev_regs[pf_ch * 32 +: 32];
             r_ff    <= ff_regs[pf_ch * 32 +: 32];
+            r_spw   <= spw_en[pf_ch];
+            r_ff_en <= ff_en[pf_ch];
+            r_slew  <= slew_en[pf_ch];
         end
     end
 
     wire aw_k    = aw_en[ch];
     wire dsrc_k  = d_src[ch];
     wire first_k = first[ch];
-    wire spw_k   = spw_en[ch];
-    wire ff_k    = ff_en[ch];
-    wire slew_k  = slew_en[ch];
+    wire spw_k   = r_spw;
+    wire ff_k    = r_ff_en;
+    wire slew_k  = r_slew;
 
     //--------------------------------------------------------------------------
     // Working registers (no reset: always written before being read)
@@ -179,16 +188,11 @@ module pid_core (
         m_b     = 32'sd0;
         m_sh31  = 1'b0;
         m_tag   = 4'd0;
-        if (busy) begin
-            case (s)
-                4'd0: begin m_valid = 1'b1; m_a = r_beta; m_b = r_sp;  m_sh31 = 1'b0; m_tag = T_RW;  end // @op 0 MUL rw
-                4'd1: begin m_valid = 1'b1; m_a = r_kda;  m_b = r_d;   m_sh31 = 1'b1; m_tag = T_TDA; end // @op 1 MUL t_da
-                4'd2: begin m_valid = 1'b1; m_a = r_kdb;  m_b = w_dy;  m_sh31 = 1'b0; m_tag = T_TDB; end // @op 2 MUL t_db
-                4'd3: begin m_valid = 1'b1; m_a = r_kp;   m_b = w_ep;  m_sh31 = 1'b0; m_tag = T_P;   end // @op 3 MUL P
-                4'd4: begin m_valid = 1'b1; m_a = r_kits; m_b = w_e;   m_sh31 = 1'b1; m_tag = T_TI;  end // @op 4 MUL t_i
-                default: ;
-            endcase
-        end
+        if (st[0]) begin m_valid = 1'b1; m_a = r_beta; m_b = r_sp;  m_sh31 = 1'b0; m_tag = T_RW;  end // @op 0 MUL rw
+        if (st[1]) begin m_valid = 1'b1; m_a = r_kda;  m_b = r_d;   m_sh31 = 1'b1; m_tag = T_TDA; end // @op 1 MUL t_da
+        if (st[2]) begin m_valid = 1'b1; m_a = r_kdb;  m_b = w_dy;  m_sh31 = 1'b0; m_tag = T_TDB; end // @op 2 MUL t_db
+        if (st[3]) begin m_valid = 1'b1; m_a = r_kp;   m_b = w_ep;  m_sh31 = 1'b0; m_tag = T_P;   end // @op 3 MUL P
+        if (st[4]) begin m_valid = 1'b1; m_a = r_kits; m_b = w_e;   m_sh31 = 1'b1; m_tag = T_TI;  end // @op 4 MUL t_i
     end
 
     wire               q_valid;
@@ -222,24 +226,17 @@ module pid_core (
         a_b      = 32'sd0;
         a_sub    = 1'b0;
         a_ovf_en = 1'b0;
-        case (s)
-            4'd0:  begin a_a = r_sp;    a_b = r_meas;   a_sub = 1'b1; a_ovf_en = 1'b1; end                    // @op 0 ALU e
-            4'd1:  begin                                                                                       // @op 1 ALU dy
-                       if (dsrc_k) begin a_a = r_meas;  a_b = r_yprev; end
-                       else        begin a_a = r_eprev; a_b = w_e;     end
-                       a_sub = 1'b1; a_ovf_en = ~first_k;
-                   end
-            4'd2:  begin a_a = q_y;     a_b = r_meas;   a_sub = 1'b1; a_ovf_en = spw_k; end                   // @op 2 ALU e_p
-            4'd3:  begin a_a = r_uprev; a_b = r_slewr;  a_sub = 1'b1; a_ovf_en = slew_k & ~first_k; end       // @op 3 ALU s_lo
-            4'd4:  begin a_a = w_tda;   a_b = q_y;      a_sub = 1'b1; a_ovf_en = 1'b1; end                    // @op 4 ALU D
-            4'd5:  begin a_a = q_y;     a_b = w_D;      a_sub = 1'b0; a_ovf_en = 1'b1; end                    // @op 5 ALU pd
-            4'd6:  begin a_a = r_i;     a_b = q_y;      a_sub = 1'b0; a_ovf_en = 1'b1; end                    // @op 6 ALU I_c
-            4'd7:  begin a_a = w_pd;    a_b = r_ff;     a_sub = 1'b0; a_ovf_en = ff_k; end                    // @op 7 ALU pdf
-            4'd8:  begin a_a = w_pdf;   a_b = w_Ic;     a_sub = 1'b0; a_ovf_en = 1'b1; end                    // @op 8 ALU v
-            4'd9:  begin a_a = r_uprev; a_b = r_slewr;  a_sub = 1'b0; a_ovf_en = slew_k & ~first_k; end       // @op 9 ALU s_hi
-            4'd11: begin a_a = w_pdf;   a_b = w_Inew;   a_sub = 1'b0; a_ovf_en = 1'b1; end                    // @op 11 ALU u_sum
-            default: ;
-        endcase
+        a_a = a_a | ({32{st[0]}} & (r_sp)); a_b = a_b | ({32{st[0]}} & (r_meas)); a_sub = a_sub | (st[0] & (1'b1)); a_ovf_en = a_ovf_en | (st[0] & (1'b1)); // @op 0 ALU e
+        a_a = a_a | ({32{st[1]}} & (dsrc_k ? r_meas : r_eprev)); a_b = a_b | ({32{st[1]}} & (dsrc_k ? r_yprev : w_e)); a_sub = a_sub | (st[1] & (1'b1)); a_ovf_en = a_ovf_en | (st[1] & (~first_k)); // @op 1 ALU dy
+        a_a = a_a | ({32{st[2]}} & (q_y)); a_b = a_b | ({32{st[2]}} & (r_meas)); a_sub = a_sub | (st[2] & (1'b1)); a_ovf_en = a_ovf_en | (st[2] & (spw_k)); // @op 2 ALU e_p
+        a_a = a_a | ({32{st[3]}} & (r_uprev)); a_b = a_b | ({32{st[3]}} & (r_slewr)); a_sub = a_sub | (st[3] & (1'b1)); a_ovf_en = a_ovf_en | (st[3] & (slew_k & ~first_k)); // @op 3 ALU s_lo
+        a_a = a_a | ({32{st[4]}} & (w_tda)); a_b = a_b | ({32{st[4]}} & (q_y)); a_sub = a_sub | (st[4] & (1'b1)); a_ovf_en = a_ovf_en | (st[4] & (1'b1)); // @op 4 ALU D
+        a_a = a_a | ({32{st[5]}} & (q_y)); a_b = a_b | ({32{st[5]}} & (w_D)); a_sub = a_sub | (st[5] & (1'b0)); a_ovf_en = a_ovf_en | (st[5] & (1'b1)); // @op 5 ALU pd
+        a_a = a_a | ({32{st[6]}} & (r_i)); a_b = a_b | ({32{st[6]}} & (q_y)); a_sub = a_sub | (st[6] & (1'b0)); a_ovf_en = a_ovf_en | (st[6] & (1'b1)); // @op 6 ALU I_c
+        a_a = a_a | ({32{st[7]}} & (w_pd)); a_b = a_b | ({32{st[7]}} & (r_ff)); a_sub = a_sub | (st[7] & (1'b0)); a_ovf_en = a_ovf_en | (st[7] & (ff_k)); // @op 7 ALU pdf
+        a_a = a_a | ({32{st[8]}} & (w_pdf)); a_b = a_b | ({32{st[8]}} & (w_Ic)); a_sub = a_sub | (st[8] & (1'b0)); a_ovf_en = a_ovf_en | (st[8] & (1'b1)); // @op 8 ALU v
+        a_a = a_a | ({32{st[9]}} & (r_uprev)); a_b = a_b | ({32{st[9]}} & (r_slewr)); a_sub = a_sub | (st[9] & (1'b0)); a_ovf_en = a_ovf_en | (st[9] & (slew_k & ~first_k)); // @op 9 ALU s_hi
+        a_a = a_a | ({32{st[11]}} & (w_pdf)); a_b = a_b | ({32{st[11]}} & (w_Inew)); a_sub = a_sub | (st[11] & (1'b0)); a_ovf_en = a_ovf_en | (st[11] & (1'b1)); // @op 11 ALU u_sum
     end
 
     wire signed [31:0] a_y;
@@ -256,13 +253,10 @@ module pid_core (
         k_x  = 32'sd0;
         k_lo = 32'sd0;
         k_hi = 32'sd0;
-        case (s)
-            4'd9:  begin k_x = w_v;    k_lo = r_omin; k_hi = r_omax; end                                   // @op 9 CMP frz
-            4'd10: begin k_x = w_Ic;   k_lo = r_imin; k_hi = r_imax; end                                   // @op 10 CMP I_new
-            4'd12: begin k_x = w_usum; k_lo = r_omin; k_hi = r_omax; end                                   // @op 12 CMP u_c
-            4'd13: begin k_x = w_uc;   k_lo = w_slo;  k_hi = w_shi;  end                                   // @op 13 CMP u
-            default: ;
-        endcase
+        k_x = k_x | ({32{st[9]}} & (w_v)); k_lo = k_lo | ({32{st[9]}} & (r_omin)); k_hi = k_hi | ({32{st[9]}} & (r_omax)); // @op 9 CMP frz
+        k_x = k_x | ({32{st[10]}} & (w_Ic)); k_lo = k_lo | ({32{st[10]}} & (r_imin)); k_hi = k_hi | ({32{st[10]}} & (r_imax)); // @op 10 CMP I_new
+        k_x = k_x | ({32{st[12]}} & (w_usum)); k_lo = k_lo | ({32{st[12]}} & (r_omin)); k_hi = k_hi | ({32{st[12]}} & (r_omax)); // @op 12 CMP u_c
+        k_x = k_x | ({32{st[13]}} & (w_uc)); k_lo = k_lo | ({32{st[13]}} & (w_slo)); k_hi = k_hi | ({32{st[13]}} & (w_shi)); // @op 13 CMP u
     end
 
     wire               k_lt, k_gt;
@@ -279,31 +273,27 @@ module pid_core (
     wire q_ovf_en = (q_tag == T_RW) ? spw_k : 1'b1;
 
     always @(posedge clk) begin
-        if (busy) begin
-            case (s)
-                4'd0:  w_e    <= a_y;
-                4'd1:  w_dy   <= first_k ? 32'sd0 : a_y;
-                4'd2:  w_ep   <= spw_k ? a_y : w_e;
-                4'd3:  w_slo  <= a_y;
-                4'd4:  w_D    <= a_y;
-                4'd5:  w_pd   <= a_y;
-                4'd6:  w_Ic   <= a_y;
-                4'd7:  w_pdf  <= ff_k ? a_y : w_pd;
-                4'd8:  w_v    <= a_y;
-                4'd9:  begin
-                    w_frz  <= aw_k & ((k_gt & e_pos) | (k_lt & e_neg));
-                    w_shi  <= a_y;
-                end
-                4'd10: w_Inew <= w_frz ? r_i : k_y;
-                4'd11: w_usum <= a_y;
-                4'd12: begin
-                    w_uc  <= k_y;
-                    w_sat <= k_lt | k_gt;
-                end
-                4'd13: w_u    <= (slew_k && !first_k) ? k_y : w_uc;
-                default: ;
-            endcase
+        if (st[0])  w_e    <= a_y;
+        if (st[1])  w_dy   <= first_k ? 32'sd0 : a_y;
+        if (st[2])  w_ep   <= spw_k ? a_y : w_e;
+        if (st[3])  w_slo  <= a_y;
+        if (st[4])  w_D    <= a_y;
+        if (st[5])  w_pd   <= a_y;
+        if (st[6])  w_Ic   <= a_y;
+        if (st[7])  w_pdf  <= ff_k ? a_y : w_pd;
+        if (st[8])  w_v    <= a_y;
+        if (st[9])  begin
+            w_frz  <= aw_k & ((k_gt & e_pos) | (k_lt & e_neg));
+            w_shi  <= a_y;
         end
+        if (st[10]) w_Inew <= w_frz ? r_i : k_y;
+        if (st[11]) w_usum <= a_y;
+        if (st[12]) begin
+            w_uc  <= k_y;
+            w_sat <= k_lt | k_gt;
+        end
+        if (st[13]) w_u    <= (slew_k && !first_k) ? k_y : w_uc;
+
         // multiplier results, steered by tag
         if (q_valid) begin
             case (q_tag)
@@ -316,8 +306,8 @@ module pid_core (
             endcase
         end
         // OVF accumulation: cleared by step 0 of each channel
-        ovf_acc <= ((busy && s == 4'd0) ? 1'b0 : ovf_acc)
-                 | (busy & a_ovf_en & a_ovf)
+        ovf_acc <= (st[0] ? 1'b0 : ovf_acc)
+                 | (a_ovf_en & a_ovf)
                  | (q_valid & q_ovf_en & q_ovf);
     end
 
