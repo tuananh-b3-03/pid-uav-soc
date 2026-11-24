@@ -1,0 +1,26 @@
+{
+  "DESIGN_NAME": "pid_mmio",
+  "VERILOG_FILES": [
+    "dir::src/q_mul.v",
+    "dir::src/sat_addsub.v",
+    "dir::src/clamp_cmp.v",
+    "dir::src/pid_core.v",
+    "dir::src/pid_mmio.v"
+  ],
+  "VERILOG_INCLUDE_DIRS": [
+    "dir::src"
+  ],
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 20.0,
+  "FP_SIZING": "relative",
+  "FP_CORE_UTIL": 35,
+  "PL_TARGET_DENSITY_PCT": 45,
+  "RUN_LINTER": false,
+  "ROUTING_CORES": 16,
+  "SYNTH_STRATEGY": "DELAY 1",
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "RUN_HEURISTIC_DIODE_INSERTION": false,
+  "GRT_ANTENNA_ITERS": 5,
+  "GRT_ALLOW_CONGESTION": true
+}

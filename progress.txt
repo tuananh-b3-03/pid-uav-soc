@@ -18,3 +18,11 @@ Tuần 11–12 cũng đã xong (theo results/, README chưa cập nhật):
   - ASIC final sky130 @32 ns (31,25 MHz): setup/hold đạt 9 góc, DRC/LVS 0, 492 723 µm², 20 mW (commit e3f85db).
   - F8 FPGA v1.1: 5 503 ALM, 3 DSP, Fmax 65,4 MHz, setup 4,71 ns; signoff v1.1-p3 PASS.
   - Còn lại: merge sang uav-soc-enhanced (hỏi trước); báo cáo Ch.1–3, Ch.7 (tháng sau) + chương ASIC/v1.1.
+
+BÀN GIAO PHIÊN SAU (2026-11-24)
+  - Trạng thái: nhánh week3 sạch, mọi kết quả đã commit; tag p2v1-archive / p2v2-archive giữ 2 phương án đã bỏ.
+  - Việc tiếp: merge PID v1.1 sang uav-soc-enhanced theo kế hoạch: nhánh mới `pid-v11` (không đụng master) → ghép
+    Golden v1.1, regmap v1.1 (giữ timer 0x10–0x1C của enhanced), pid_core/pid_mmio, tb, vectors, sw driver → chạy
+    kiểm thử enhanced → hỏi user trước khi merge vào master. File 4 lõi đều đã khác nhau → ghép tay, không git merge.
+  - OpenLane: chạy từ terminal của user (`bash scripts/asic_flow.sh pid_engine --config <cfg> --tag <t>`) vì tác vụ nền
+    của Claude Code bị hệ thống dừng khi thiếu RAM. Ảnh layout: `wsl bash scripts/asic/render_layout.sh`.
