@@ -545,3 +545,61 @@ Board đã có nhưng chưa có adapter USB-UART, nên các bước B1–B4 (đ�
 - **Sweep 81 plant trên board** (`sweep_hil.py --backend fpga`): 27 lần × 800 bước = 21 600 bước, 0 mismatch, 0 lỗi, 81/81 đạt, trùng kết luận float 81/81,
   chênh lệch fixed − float lớn nhất: rise 0, vọt lố 0, settle 1 ms; 0 OVF (`results/w11_sweep_hil_fpga.csv`, 123 s). B5 cập nhật: 20 mục, 0 khác mô phỏng.
   Tổng HIL trên board: 59 000 bước, 0 mismatch.
+
+## D27. PID v1.1: mở rộng tính năng, tối ưu kiến trúc và layout ASIC sky130 (2026-11-23 → 24)
+
+**P1. Golden v1.1 + RTL + C + driver.** Bốn tính năng thêm, tắt mặc định (tắt cả bốn → trùng bit v1.0):
+setpoint weighting (BETA), feedforward (FF), slew limit (SLEW_R, cờ SLW), shadow + COMMIT (PEND khi BUSY).
+Register map v1.1 (ID 0x5049_4411): EXT_CTRL 0x20, FF0–2 0x24–0x2C, EXT_STATUS 0x30, bank 1 mỗi kênh (BETA, SLEW_R, U_PREV);
+0x10–0x1C để trống cho timer của bản enhanced. Lịch khóa 14 chu kỳ/kênh (42 cho 3 kênh, REQ-01 ≤ 100), vẫn 1 q_mul + 1 ALU + 1 CMP.
+P2a: prefetch toán hạng kênh kế tiếp (thêm cổng `srst` để SOFT_RST + START cùng lần ghi không nạp state cũ).
+Kiểm: vector v1.0 37 713 + 2 400 bước và v1.1 25 401 bước, 0 lệch; 15 ca MMIO; C reference 12 571 + 8 467 bước, 0 lệch;
+SoC F7 HW3 76 chu kỳ, CPU load 0,152 %; HIL RTL 7 400 bước, 0 lệch.
+
+**P2. So sánh phương án (OpenLane `--quick`, 20 ns, cho phép nghẽn — chỉ so tương đối).**
+
+| Phương án | Diện tích µm² | Slack ss (ns) | Công suất mW | Chu kỳ/kênh |
+|---|---|---|---|---|
+| v1.1 (SHADOW=1) | 472 332 | −6,71 | 48,7 | 14 |
+| v1.1 SHADOW=0 | 370 148 | −5,55 | 37,2 | 14 |
+| P2v1 bộ nhân 3 tầng | 456 802 | −8,51 | 44,7 | 15 |
+| P2v2 hai ALU | 474 707 | −13,28 | 52,0 | 13 |
+
+Quyết định: bỏ P2v1 và P2v2 (lưu ở tag `p2v1-archive`, `p2v2-archive`). Đường găng không ở bộ nhân mà ở bộ đếm bước `s` →
+cây fanout → giải mã `case (s)` của mux toán hạng; thêm ALU làm mux rộng hơn nên tệ hơn. Shadow tốn ~22 % diện tích, giữ lại
+(tham số `SHADOW`, mặc định 1) để đủ tính năng.
+
+**P3a. Giải mã bước one-hot có thanh ghi.** `st[13:0]` chạy song song với `s`; mux ALU/CMP viết AND-OR one-hot; bit SPW/FF/SLEW
+nạp ở prefetch. Không đổi hành vi hay số chu kỳ; toàn bộ vector 0 lệch (commit d27e644).
+
+**P3. Layout cuối (OpenLane 2.3.10, sky130A, sky130_fd_sc_hd).** Lần 1 ở 30 ns: DRC/LVS sạch nhưng setup ss −1,26 ns,
+hold ff −0,018 ns. Phân tích STA lại cùng layout ở 32 ns: setup đạt 9 góc. Chạy lại cả flow ở 32 ns với biên hold 0,2 ns
+(`config_final32.json`, util 30 %, density 40 %, AREA 0, chèn diode):
+
+| Chỉ số | Kết quả |
+|---|---|
+| Xung nhịp | 32 ns (31,25 MHz); tt cho phép ≈ 66 MHz |
+| Setup xấu nhất | +0,60 ns (ss 100 °C 1,60 V, max RC) |
+| Hold xấu nhất | +0,19 ns (ff −40 °C 1,95 V) |
+| DRC KLayout / Magic / LVS / route DRC | 0 / 0 / 0 / 0 |
+| Diện tích cell / die | 492 723 µm² / 1,02 × 1,03 mm |
+| Công suất | 20 mW |
+| Còn lại (không chặn) | 4 223 cảnh báo slew, 695 cảnh báo cap |
+
+Số liệu: `results/asic_runs.csv`, `results/asic_final_metrics.json`, `results/asic_final_v11_sta32.csv`; ảnh
+`results/plots/asic_final_layout.png`. Bài học: máy 15 GB RAM chỉ chạy một OpenLane mỗi lúc; định tuyến chi tiết khi nghẽn
+mất > 2 giờ → khi dò phương án nên dừng ở STA sau global route.
+
+**F8 FPGA (Quartus 25.1, Cyclone V, sign-off `v1.1-p3` PASS: fast_regress, Quartus, Questa suite 4/4, pytest 97).**
+
+| Chỉ số (cả SoC) | Không PID | PID v1.0 | PID v1.1 (P3a) |
+|---|---|---|---|
+| ALM | 2 811 | 3 645 | 5 503 (PID ≈ 3 710) |
+| Thanh ghi | 3 879 | 4 004 | 6 328 |
+| DSP | 0 | 3 | 3 |
+| Fmax slow 85 °C (MHz) | 63,35 | 66,26 | 65,4 |
+| Setup / hold slack @50 MHz (ns) | 4,214 / 0,168 | 4,907 / 0,167 | 4,710 / 0,142 |
+
+REQ-03 (DSP) và REQ-04 (Fmax ≥ 50 MHz) đạt; setup ≥ 1,0 ns đạt. PID v1.1 tốn thêm ~1 860 ALM so với v1.0, chủ yếu do
+bản shadow và mux thanh ghi rộng (giống kết quả ASIC). Số liệu: `results/p3_fpga_synth_v11.csv`, `results/p3_fpga_compare.csv`
+(dữ liệu v1.0 của báo cáo giữ nguyên).

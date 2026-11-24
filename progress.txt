@@ -9,3 +9,12 @@ Tuần 11–12 cũng đã xong (theo results/, README chưa cập nhật):
   - Báo cáo: Ch.4–6 xong, không còn \cho{}; Ch.1–3 và Ch.7 còn ~20 dòng TODO.
 
   - 2026-11-23 harness: CLAUDE.md, scripts/ (agy_worker, ask_gemini, fast_regress, questa_suite, signoff, hook), skill, .ai_workspace/spec_TEMPLATE.md.
+
+2026-11-23 → 24 — PID v1.1 (D27)
+  - P1: Golden v1.1 (SPW, FF, SLEW, shadow+COMMIT), regmap v1.1 (ID 0x50494411), RTL 14 chu kỳ/kênh, C ref + driver,
+    SoC F7 + HIL RTL: tất cả 0 lệch.
+  - P2: đo 4 phương án (bộ nhân 3 tầng, 2 ALU, SHADOW=0) → bỏ cả hai phương án P2, giữ lịch 14 chu kỳ.
+  - P3a: giải mã bước one-hot (commit d27e644).
+  - ASIC final sky130 @32 ns (31,25 MHz): setup/hold đạt 9 góc, DRC/LVS 0, 492 723 µm², 20 mW (commit e3f85db).
+  - F8 FPGA v1.1: 5 503 ALM, 3 DSP, Fmax 65,4 MHz, setup 4,71 ns; signoff v1.1-p3 PASS.
+  - Còn lại: merge sang uav-soc-enhanced (hỏi trước); báo cáo Ch.1–3, Ch.7 (tháng sau) + chương ASIC/v1.1.
