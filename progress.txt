@@ -31,4 +31,5 @@ BÀN GIAO PHIÊN SAU (2026-11-24)
   - enhanced master = 88f5f3f (fast-forward từ nhánh pid-v11, tag pid-v11-signoff). signoff PASS: setup 5.108 ns,
     Fmax 69.28 MHz, 16 850 ALM (PID 3 961 ALM / 3 DSP); Questa + HIL E1-E4 Verilator 0 lệch; mutant 6/6.
   - Phát hiện khi ghép: core v1.1 nạp trước kênh 0 ở cạnh START -> MEAS_EXT (E3) cần bypass meas_in vào ch_regs.
-  - Còn lại: build lại ảnh board enhanced (ledtest/hil/cam_npu vẫn là PID v1.0); báo cáo Ch.1-3, Ch.7 + chương ASIC/v1.1.
+  - Ảnh board enhanced build lại với PID v1.1: ledtest/hil/cam_npu setup 5.108 ns (f7/bench chưa build, chưa cần).
+  - Còn lại: báo cáo Ch.1-3, Ch.7 + chương ASIC/v1.1; tùy chọn build f7/bench để đo lại trên board.
