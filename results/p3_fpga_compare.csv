@@ -1,0 +1,9 @@
+metric,soc_no_pid,soc_pid_v10,soc_pid_v11
+alms,2811,3645,5503
+registers,3879,4004,6328
+dsp_blocks,0,3,3
+mem_bits,262144,262144,262144
+fmax_slow85_mhz,63.35,66.26,65.4
+fmax_slow0_mhz,64.17,66.62,66.52
+worst_setup_slack_ns,4.214,4.907,4.710
+worst_hold_slack_ns,0.168,0.167,0.142
