@@ -7,10 +7,14 @@
 //                  runs 12 tests:
 //                    1 arithmetic        2 logic/shift/compare  3 forwarding
 //                    4 load-use hazard   5 byte/half ld/st       6 branches
-//                    7 JAL/JALR          8 IMEM data-port read   9 PID MMIO
+//                    7 JAL/JALR          8 IMEM data-port read   9 PID MMIO (ch0 KP / OUT_MAX)
 //                   10 GPIO             11 UART TX->RX loopback 12 cycle counter
-//                  The program reports through the PID window (0x0002_0000):
-//                    0x00018000          : first MMIO write (Q16.16 1.5), checked
+//                  Test 9 writes KP of PID channel 0 (0x0002_0040, Q16.16 1.5) and
+//                  one byte of its OUT_MAX (0x0002_0053): RW in both the scratch
+//                  bank and the real pid_mmio, so the test runs in both builds.
+//                  The program reports through 0x0002_0000 (PID CTRL; the codes
+//                  below never start the engine with CH_EN != 0):
+//                    0x00018000 @0x40    : first write to 0x0002_0040, checked
 //                    0x600D_00NN         : all NN tests passed      -> [PASS]
 //                    0xBAD0_00NN         : test NN failed           -> [FAIL]
 //                  UART TX is looped back to RX.
@@ -18,10 +22,18 @@
 //   +firmware    : keep the IMEM image loaded from firmware.hex (sw/ build),
 //                  run +cycles=N clocks (default 2,000,000) and print UART
 //                  output. No pass/fail check.
+//   +firmware +uart_in=F +uart_out=G [+baud=N]   (Week 9, HIL replay)
+//                  drive uart_rxd from stimulus file F (one 12-bit hex entry
+//                  per line: 0x0XX send byte XX, 0x1KK wait until KK more
+//                  bytes came back from the DUT, 0xF00 end), write every byte
+//                  the DUT transmits to G (2 hex digits per line), bit period
+//                  N clocks (default 434 = 115200). Stops at 0xF00 or when a
+//                  wait exceeds +cycles clocks. Produced by hil/hil_host.py.
 //
 //   Run (from the tb/ directory):
 //     vsim -c -do run_tb.do                      (self-test)
 //     vsim -c -do "set FW 1; do run_tb.do"       (firmware.hex from sw/, make install)
+//     add "set PID 1;" to either: real PID engine (+define+PID_MMIO_PRESENT)
 //   The "cannot open firmware.hex" readmem warning in self-test mode is
 //   harmless: the embedded program overwrites IMEM before reset is released.
 //==============================================================================
@@ -31,7 +43,8 @@
 module tb_soc;
 
     localparam CLK_PERIOD_NS = 20;                    // 50 MHz
-    localparam BAUD_DIV      = 434;                   // 115200 @ 50 MHz
+    localparam BAUD_DIV      = 434;                   // 115200 @ 50 MHz (default of baud_div)
+    localparam STIM_MAX      = 262144;                // stimulus entries (HIL replay)
     localparam TIMEOUT_CYC   = 200000;
     localparam NUM_TESTS     = 12;
 
@@ -46,7 +59,11 @@ module tb_soc;
     always #(CLK_PERIOD_NS / 2) clk = ~clk;
 
     // UART loopback in self-test mode, idle line with real firmware
-    assign uart_rxd = use_firmware ? 1'b1 : uart_txd;
+    // HIL replay mode: the stimulus driver below owns the line (idle = 1)
+    reg        stim_rxd = 1'b1;
+    reg        use_stim = 1'b0;
+    integer    baud_div = BAUD_DIV;
+    assign uart_rxd = use_firmware ? stim_rxd : uart_txd;
 
     soc_top #(
         .IMEM_INIT_FILE ("firmware.hex"),
@@ -246,12 +263,12 @@ module tb_soc;
         prog[173] = 32'h0a209063;  // 02b4: bne  x1, x2, fail
         prog[174] = 32'h00900f93;  // 02b8: addi x31, x0, 9      # ---- TEST 9: MMIO write/read PID window 0x00020000
         prog[175] = 32'h000180b7;  // 02bc: lui  x1, 0x00018
-        prog[176] = 32'h001a2023;  // 02c0: sw   x1, 0(x20)
-        prog[177] = 32'h000a2103;  // 02c4: lw   x2, 0(x20)
+        prog[176] = 32'h041a2023;  // 02c0: sw   x1, 64(x20)    # ch0 KP
+        prog[177] = 32'h040a2103;  // 02c4: lw   x2, 64(x20)
         prog[178] = 32'h08209663;  // 02c8: bne  x1, x2, fail
         prog[179] = 32'h05a00193;  // 02cc: addi x3, x0, 90
-        prog[180] = 32'h003a09a3;  // 02d0: sb   x3, 19(x20)
-        prog[181] = 32'h013a4203;  // 02d4: lbu  x4, 19(x20)
+        prog[180] = 32'h043a09a3;  // 02d0: sb   x3, 83(x20)    # ch0 OUT_MAX byte 3
+        prog[181] = 32'h053a4203;  // 02d4: lbu  x4, 83(x20)
         prog[182] = 32'h06419e63;  // 02d8: bne  x3, x4, fail
         prog[183] = 32'h00a00f93;  // 02dc: addi x31, x0, 10      # ---- TEST 10: GPIO out / in
         prog[184] = 32'h15500093;  // 02e0: addi x1, x0, 341
@@ -297,6 +314,7 @@ module tb_soc;
     //--------------------------------------------------------------------------
     integer cycle      = 0;
     integer mmio_count = 0;
+    integer kp_count   = 0;
     reg     done       = 1'b0;
     reg     passed     = 1'b0;
     reg     first_ok   = 1'b0;
@@ -304,13 +322,19 @@ module tb_soc;
 
     always @(posedge clk) begin
         if (rst_n) cycle <= cycle + 1;
-        if (rst_n && !done && dut.dmem_we && dut.dmem_ready &&
+        if (rst_n && !done && !use_stim && dut.dmem_we && dut.dmem_ready &&
+            dut.dmem_addr == 32'h0002_0040) begin
+            kp_count = kp_count + 1;
+            $display("[%0t] MMIO write 0x00020040 <= 0x%08h (wstrb=%b)",
+                     $time, dut.dmem_wdata, dut.dmem_wstrb);
+            if (kp_count == 1)
+                first_ok = (dut.dmem_wdata == 32'h0001_8000) && (dut.dmem_wstrb == 4'b1111);
+        end
+        if (rst_n && !done && !use_stim && dut.dmem_we && dut.dmem_ready &&
             dut.dmem_addr == 32'h0002_0000) begin
             mmio_count = mmio_count + 1;
             $display("[%0t] MMIO write 0x00020000 <= 0x%08h (wstrb=%b)",
                      $time, dut.dmem_wdata, dut.dmem_wstrb);
-            if (mmio_count == 1)
-                first_ok = (dut.dmem_wdata == 32'h0001_8000) && (dut.dmem_wstrb == 4'b1111);
             if (dut.dmem_wdata[31:16] == 16'h600D) begin
                 done   = 1'b1;
                 passed = (dut.dmem_wdata[15:0] == NUM_TESTS);
@@ -328,21 +352,81 @@ module tb_soc;
     //--------------------------------------------------------------------------
     reg [7:0] urx_byte;
     integer   ub;
+    integer   uout_fd  = 0;                               // +uart_out file
+    integer   uout_cnt = 0;                               // bytes received from the DUT
     initial begin : uart_monitor
         forever begin
             @(negedge uart_txd);
-            repeat (BAUD_DIV / 2) @(posedge clk);         // middle of start bit
+            repeat (baud_div / 2) @(posedge clk);         // middle of start bit
             for (ub = 0; ub < 8; ub = ub + 1) begin
-                repeat (BAUD_DIV) @(posedge clk);
+                repeat (baud_div) @(posedge clk);
                 urx_byte[ub] = uart_txd;
             end
-            repeat (BAUD_DIV) @(posedge clk);             // stop bit
-            if (use_firmware)
+            repeat (baud_div) @(posedge clk);             // stop bit
+            if (use_stim) begin
+                if (uout_fd != 0) $fdisplay(uout_fd, "%02h", urx_byte);
+                uout_cnt = uout_cnt + 1;
+            end else if (use_firmware)
                 $write("%c", urx_byte);
             else
                 $display("[%0t] UART TX byte 0x%02h '%c'", $time, urx_byte, urx_byte);
         end
     end
+
+    //--------------------------------------------------------------------------
+    // HIL replay stimulus (Week 9): host->SoC bytes, lock-step on DUT replies
+    //--------------------------------------------------------------------------
+    reg [11:0] stim [0:STIM_MAX-1];
+    reg [1023:0] stim_file, uout_file;
+    integer    sp, ib, expect_cnt, sent_cnt, wait_cyc, nwait;
+    reg        stim_done = 1'b0;
+    reg        stim_ok   = 1'b0;
+
+    task send_byte(input [7:0] b);
+        begin
+            stim_rxd = 1'b0;                                       // start bit
+            repeat (baud_div) @(posedge clk);
+            for (ib = 0; ib < 8; ib = ib + 1) begin
+                stim_rxd = b[ib];
+                repeat (baud_div) @(posedge clk);
+            end
+            stim_rxd = 1'b1;                                       // stop bit
+            repeat (baud_div) @(posedge clk);
+        end
+    endtask
+
+    task run_stim(input integer max_wait);
+        begin
+            sp = 0; expect_cnt = 0; sent_cnt = 0; nwait = 0;
+            while (!stim_done) begin
+                if (sp >= STIM_MAX || stim[sp] === 12'hxxx || stim[sp] == 12'hF00) begin
+                    stim_done = 1'b1;
+                    stim_ok   = 1'b1;
+                end else if (stim[sp][11:8] == 4'h0) begin
+                    send_byte(stim[sp][7:0]);
+                    sent_cnt = sent_cnt + 1;
+                    sp = sp + 1;
+                end else if (stim[sp][11:8] == 4'h1) begin
+                    expect_cnt = expect_cnt + stim[sp][7:0];
+                    wait_cyc = 0;
+                    while (uout_cnt < expect_cnt && wait_cyc < max_wait) begin
+                        @(posedge clk);
+                        wait_cyc = wait_cyc + 1;
+                    end
+                    nwait = nwait + 1;
+                    if (uout_cnt < expect_cnt) begin
+                        $display("tb_soc: STIM TIMEOUT at entry %0d (wait #%0d): %0d of %0d bytes after %0d cycles",
+                                 sp, nwait, uout_cnt, expect_cnt, max_wait);
+                        stim_done = 1'b1;
+                    end
+                    sp = sp + 1;
+                end else begin
+                    $display("tb_soc: bad stimulus entry %03h at %0d", stim[sp], sp);
+                    stim_done = 1'b1;
+                end
+            end
+        end
+    endtask
 
     //--------------------------------------------------------------------------
     // Stimulus and verdict
@@ -352,6 +436,15 @@ module tb_soc;
         use_firmware = $test$plusargs("firmware");
         if (!$value$plusargs("cycles=%d", run_cycles))
             run_cycles = 2000000;
+        if (!$value$plusargs("baud=%d", baud_div))
+            baud_div = BAUD_DIV;
+        if (use_firmware && $value$plusargs("uart_in=%s", stim_file)) begin
+            use_stim = 1'b1;
+            for (sp = 0; sp < STIM_MAX; sp = sp + 1) stim[sp] = 12'hxxx;
+            $readmemh(stim_file, stim);
+            if ($value$plusargs("uart_out=%s", uout_file))
+                uout_fd = $fopen(uout_file, "w");
+        end
 
         #1;
         if (!use_firmware)
@@ -359,6 +452,17 @@ module tb_soc;
 
         repeat (5) @(posedge clk);
         rst_n = 1'b1;
+
+        if (use_stim) begin
+            $display("tb_soc: HIL replay, %0d clocks per bit, wait limit %0d cycles", baud_div, run_cycles);
+            run_stim(run_cycles);
+            repeat (2 * 10 * baud_div) @(posedge clk);            // let a trailing reply finish
+            if (uout_fd != 0) $fclose(uout_fd);
+            $display("tb_soc: HIL replay %s: sent %0d bytes, received %0d bytes, %0d waits, %0d cycles",
+                     stim_ok ? "done" : "ABORTED", sent_cnt, uout_cnt, nwait, cycle);
+            $display("tb_soc: done, gpio_out = 0x%03h", gpio_out);
+            $finish;
+        end
 
         if (use_firmware) begin
             $display("tb_soc: running firmware.hex for %0d cycles", run_cycles);
@@ -375,14 +479,18 @@ module tb_soc;
             $display("[FAIL] timeout after %0d cycles (last test id x31 = %0d)",
                      cycle, dut.u_core.u_regfile.regs[31]);
         end else if (!first_ok) begin
-            $display("[FAIL] first MMIO write to 0x00020000 was not 0x00018000");
+            $display("[FAIL] first MMIO write to 0x00020040 was not 0x00018000");
         end else if (!passed) begin
             $display("[FAIL] self-test reported 0x%08h (failing test %0d)",
                      fail_code, fail_code[15:0]);
         end else if (gpio_out != 10'h155) begin
             $display("[FAIL] gpio_out = 0x%03h, expected 0x155", gpio_out);
         end else begin
-            $display("[PASS] all %0d tests passed in %0d cycles", NUM_TESTS, cycle);
+`ifdef PID_MMIO_PRESENT
+            $display("[PASS] all %0d tests passed in %0d cycles (PID engine: pid_mmio)", NUM_TESTS, cycle);
+`else
+            $display("[PASS] all %0d tests passed in %0d cycles (PID window: scratch bank)", NUM_TESTS, cycle);
+`endif
         end
         $display("------------------------------------------------------------");
         $finish;

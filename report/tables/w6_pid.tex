@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Kiểm thử RTL PID Engine (F4--F6)}
+\label{tab:w6-pid}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lllll}
+\toprule
+Testbench & Phạm vi & Số lượng & Sai khác & Kết quả \\
+\midrule
+tb\_pid\_core & F4: vector một kênh & 37713 bước & out 0, cờ 0, thanh ghi làm việc 0 & PASS \\
+tb\_pid\_core & F5: 3 kênh, CH\_EN 1..7 & 2400 bước, 40125 commit & FSM 0, chu kỳ 0 (12--36), thứ tự 0 & PASS \\
+tb\_pid\_mmio & F6: register map, quyền, BUSY & 8 ca, 190 kiểm & 0 ca lỗi & PASS \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

@@ -1,0 +1,44 @@
+% SINH TỰ ĐỘNG bởi model/regmap.py — không sửa tay; sửa regmap.py rồi chạy lại
+\begin{table}[ht]
+\centering
+\small
+\caption{Register map PID Engine: khối chung (offset trong cửa sổ 0x0002\_0000)}
+\label{tab:regmap-global}
+\begin{tabularx}{\linewidth}{llllX}
+\toprule
+Offset & Tên / trường & Quyền & Reset & Mô tả \\
+\midrule
+\texttt{0x00} & \textbf{CTRL} & RW & \texttt{0x0000\_7770} & Điều khiển chung \\
+ & \quad START [0] & W1 &  & Ghi 1: bắt đầu tính các kênh có CH\_EN = 1 (theo thứ tự ROLL$\rightarrow$PITCH$\rightarrow$YAW). Bị từ chối nếu một kênh được bật có CFG\_ERR (xem STATUS.START\_ERR) \\
+ & \quad SOFT\_RST [1] & W1 &  & Ghi 1: với mỗi kênh có CH\_EN = 1: I\_STATE, D\_STATE, Y\_PREV, E\_PREV $\leftarrow$ 0, FIRST $\leftarrow$ 1. Thực hiện trước START nếu cùng một lần ghi \\
+ & \quad CH\_EN [6:4] & RW &  & Bit k bật kênh k cho START và SOFT\_RST. Lần ghi mang START/SOFT\_RST dùng CH\_EN mới ghi \\
+ & \quad AW\_EN [10:8] & RW &  & Bit k: bật anti-windup clamping cho kênh k (D9). AW\_EN = 0 vẫn kẹp I trong [I\_MIN, I\_MAX] (D11.4) \\
+ & \quad D\_SRC [14:12] & RW &  & Bit k: 1 = khâu D trên measurement (mặc định, D10), 0 = trên error \\
+\texttt{0x04} & \textbf{STATUS} & mixed & \texttt{0x0000\_0070} & Trạng thái và cờ \\
+ & \quad BUSY [0] & RO &  & 1 trong lúc FSM đang tính \\
+ & \quad DONE [1] & W1C &  & Lên 1 khi lần tính kết thúc (hoặc START bị từ chối). Xóa khi START được nhận hoặc ghi 1 \\
+ & \quad START\_ERR [2] & W1C &  & Dính: START gần nhất bị từ chối vì CFG\_ERR của một kênh được bật; không kênh nào được tính, state không đổi \\
+ & \quad WERR [3] & W1C &  & Dính: có lần ghi vào cửa sổ PID trong lúc BUSY; lần ghi đó bị bỏ \\
+ & \quad FIRST [6:4] & RO &  & Bit k: kênh k chưa tính lần nào kể từ SOFT\_RST (dy = 0) \\
+ & \quad SAT [10:8] & RO &  & Bit k: OUT của lần tính gần nhất của kênh k bị kẹp \\
+ & \quad AWF [14:12] & RO &  & Bit k: lần tính gần nhất của kênh k đóng băng tích phân \\
+ & \quad OVF [18:16] & RO &  & Bit k: có phép toán bão hòa trong lần tính gần nhất của kênh k (chẩn đoán, D5) \\
+ & \quad CFG\_ERR [22:20] & RO &  & Bit k (tổ hợp, cập nhật liên tục): OUT\_MIN $>$ OUT\_MAX hoặc I\_MIN $>$ I\_MAX ở kênh k \\
+\texttt{0x08} & \textbf{CYCLE\_LAST} & RO & \texttt{0x0000\_0000} & Số chu kỳ BUSY = 1 của lần tính gần nhất (REQ-01) \\
+\texttt{0x0C} & \textbf{ID} & RO & \texttt{0x5049\_4411} & Hằng 0x5049\_4411: "PID" + phiên bản Golden 1.1 \\
+\texttt{0x20} & \textbf{EXT\_CTRL} & RW & \texttt{0x0000\_0000} & Điều khiển mở rộng v1.1 \\
+ & \quad BANK [0] & RW &  & 0: 16 word mỗi kênh là bank 0 (v1.0); 1: bank 1 (BETA, SLEW\_R, U\_PREV) \\
+ & \quad SHADOW\_EN [1] & RW &  & 1: ghi hệ số (KP…I\_MIN, BETA, SLEW\_R) vào bản shadow, đọc trả shadow; bản đang dùng chỉ đổi khi COMMIT. 0: ghi vào cả hai (như v1.0) \\
+ & \quad COMMIT [2] & W1 &  & Ghi 1: chép shadow $\rightarrow$ bản đang dùng (cả 3 kênh, nguyên tử). Được nhận cả khi BUSY (ngoại lệ D15, không bật WERR): khi đó chờ tới cuối lần tính (EXT\_STATUS.PEND) \\
+ & \quad SPW\_EN [6:4] & RW &  & Bit k: setpoint weighting kênh k, P = KP$\cdot$(BETA$\cdot$SP − MEAS) \\
+ & \quad FF\_EN [10:8] & RW &  & Bit k: cộng FFk vào P + D trước anti-windup và kẹp \\
+ & \quad SLEW\_EN [14:12] & RW &  & Bit k: giới hạn $|$OUT − U\_PREV$|$ $\le$ SLEW\_R (bỏ qua ở lần FIRST) \\
+\texttt{0x24} & \textbf{FF0} & RW & \texttt{0x0000\_0000} & Feedforward kênh 0 (ROLL); ghi mỗi bước như SP, không qua shadow \\
+\texttt{0x28} & \textbf{FF1} & RW & \texttt{0x0000\_0000} & Feedforward kênh 1 (PITCH) \\
+\texttt{0x2C} & \textbf{FF2} & RW & \texttt{0x0000\_0000} & Feedforward kênh 2 (YAW) \\
+\texttt{0x30} & \textbf{EXT\_STATUS} & RO & \texttt{0x0000\_0000} & Trạng thái mở rộng v1.1 \\
+ & \quad SLW [2:0] & RO &  & Bit k: lần tính gần nhất của kênh k bị slew limiter cắt \\
+ & \quad PEND [4] & RO &  & 1: có COMMIT đang chờ lần tính hiện tại kết thúc \\
+\bottomrule
+\end{tabularx}
+\end{table}

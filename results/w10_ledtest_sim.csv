@@ -1,0 +1,17 @@
+item,mo_ta,ky_vong,do,ket_qua,source
+id_lo,ID[15:0],17424,17424,TRÙNG,modelsim
+id_hi,ID[31:16],20553,20553,TRÙNG,modelsim
+cyc3,CYCLE_LAST 3 kênh,36,36,TRÙNG,modelsim
+cyc1,CYCLE_LAST 1 kênh,12,12,TRÙNG,modelsim
+hw3_min,HW3 nhỏ nhất (chu kỳ),69,69,TRÙNG,modelsim
+hw3_max,HW3 lớn nhất (chu kỳ),69,69,TRÙNG,modelsim
+hw1_min,HW1 nhỏ nhất (chu kỳ),26,26,TRÙNG,modelsim
+hw1_max,HW1 lớn nhất (chu kỳ),26,26,TRÙNG,modelsim
+err3,số u sai của HW3,0,0,TRÙNG,modelsim
+err1,số u sai của HW1,0,0,TRÙNG,modelsim
+status_err,lỗi STATUS,0,0,TRÙNG,modelsim
+cyc_bad,CYCLE_LAST sai,0,0,TRÙNG,modelsim
+ovh,overhead một cặp đọc bộ đếm (tham khảo),,1,tham khảo,modelsim
+n,số bước mỗi bài,64,64,TRÙNG,modelsim
+total,tổng lỗi,0,0,TRÙNG,modelsim
+magic,mẫu đối chiếu LEDR,42330,42330,TRÙNG,modelsim

@@ -1,4 +1,16 @@
-"""Golden Model v0.9 — PID bit-accurate Q16.16 / Q1.31 (Tuần 2).
+"""Golden Model v1.1 — PID bit-accurate Q16.16 / Q1.31 (v1.0 Tuần 2; v1.1 mở rộng P1, 2026-11).
+
+v1.1 thêm 3 tính năng tùy chọn (PidExt, mặc định TẮT). Khi tắt hết, mọi giá trị và cờ trùng bit với v1.0
+(tag golden-v1.0), nên toàn bộ vector cũ vẫn dùng được nguyên:
+  SPW (setpoint weighting, PID 2 bậc tự do):  rw = mul(BETA, r, 16)   e_p = rw - y     P = mul(Kp, e_p, 16)
+      I, anti-windup và D trên error vẫn dùng e = r - y.   BETA Q16.16 (1.0 = 0x0001_0000 = như v1.0).
+  FF  (feedforward):  pdf = pd + FF; pdf thay pd trong v và u_sum (anti-windup nhìn cả FF).   FF Q16.16.
+  SLEW (giới hạn tốc độ đầu ra):  u_c = clamp(u_sum, U_min, U_max)
+      s_lo = U_PREV - R, s_hi = U_PREV + R (bão hòa);  u = clamp(u_c, s_lo, s_hi)   (bỏ qua ở lần FIRST)
+      R Q16.16 >= 0 (R < 0 -> CFG_ERR). U_PREV = u của lần trước (state, preset được như I_STATE).
+      Cờ SLW khi u != u_c. u luôn nằm trong [U_min, U_max] vì cả u_c và U_PREV đều nằm trong đó.
+Thứ tự mở rộng chèn vào a–d: a'. rw, e_p sau e;  b'. P dùng e_p;  c'. pdf sau pd;  d'. slew sau u.
+
 
 Đây là ĐẶC TẢ CHUẨN của PID Engine: C reference (Tuần 3) và RTL (Tuần 5–6) lệch 1 bit là lỗi.
 Cùng phương trình với model/pid_float.py; chỉ khác là mọi phép toán đi qua model/fixed.py.
@@ -33,7 +45,7 @@ from dataclasses import dataclass, field
 from fixed import FRAC16, FRAC31, clamp, from_q, q_add, q_mul, q_sub, to_hex32, to_q
 from pid_float import PidCoeffs, PidGains
 
-VERSION = "0.9"
+VERSION = "1.1"
 
 # Thứ tự cột trong trace = thứ tự thanh ghi làm việc của FSM (Tuần 4) và vec_trace (Tuần 3/6).
 TRACE_KEYS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "I_new", "u")
@@ -42,9 +54,11 @@ TRACE_KEYS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "I_n
 FLAG_SAT = 1 << 0
 FLAG_AWF = 1 << 1
 FLAG_OVF = 1 << 2
+FLAG_SLW = 1 << 3          # v1.1: slew limiter đã cắt u
 
 # Bit trong trace["ovf_ops"]: phép toán nào tràn (chỉ để debug; phần cứng gộp thành 1 cờ OVF).
-OVF_OPS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "u_sum")
+OVF_OPS = ("e", "dy", "P", "t_i", "t_da", "t_db", "D", "I_c", "pd", "v", "u_sum",
+           "rw", "e_p", "pdf", "s_lo", "s_hi")   # v1.1 thêm 5 phép cuối
 
 
 @dataclass
@@ -86,6 +100,20 @@ class PidFixedCfg:
 
 
 @dataclass
+class PidExt:
+    """Cấu hình mở rộng v1.1 của một kênh (thanh ghi vùng mở rộng). Mặc định = hành vi v1.0."""
+    spw_en: bool = False
+    ff_en: bool = False
+    slew_en: bool = False
+    beta: int = 1 << 16        # Q16.16
+    ff: int = 0                # Q16.16 (ghi mỗi bước như SP)
+    slew_r: int = 0            # Q16.16, >= 0
+
+    def cfg_err(self) -> bool:
+        return self.slew_en and self.slew_r < 0
+
+
+@dataclass
 class PidFixedChannel:
     """Một kênh PID. State giữ dạng số nguyên đúng như thanh ghi I_STATE / D_STATE / Y_PREV."""
     cfg: PidFixedCfg
@@ -97,14 +125,17 @@ class PidFixedChannel:
     e_prev: int = 0
     first: bool = True
     last: dict = field(default_factory=dict)
+    ext: PidExt = field(default_factory=PidExt)
+    u_prev: int = 0
 
     def __post_init__(self) -> None:
-        if self.cfg.cfg_err():
+        if self.cfg.cfg_err() or self.ext.cfg_err():
             raise ValueError("min > max (phần cứng sẽ báo CFG_ERR và không tính)")
 
     def reset(self, i0: int = 0) -> None:
         """CTRL.SOFT_RST (I, D về 0; FIRST ← 1), tùy chọn preset I_STATE (bumpless)."""
         self.I, self.D, self.y_prev, self.e_prev, self.first = i0, 0, 0, 0, True
+        self.u_prev = 0
 
     def step(self, r: int, y: int) -> tuple[int, dict]:
         """Một lần tính. r, y: mã Q16.16. Trả (u, trace) với trace chứa mọi giá trị trung gian."""
@@ -126,8 +157,15 @@ class PidFixedChannel:
             dy = chk(q_sub(y, self.y_prev), "dy")
         else:
             dy = chk(q_sub(self.e_prev, e), "dy")
+        x = self.ext
+        # a'. (SPW) sai lệch có trọng số cho khâu P
+        if x.spw_en:
+            rw = chk(q_mul(x.beta, r, FRAC16), "rw")
+            e_p = chk(q_sub(rw, y), "e_p")
+        else:
+            rw, e_p = r, e
         # b. bốn phép nhân, thứ tự cố định (bộ nhân chia sẻ)
-        P = chk(q_mul(c.kp, e, FRAC16), "P")
+        P = chk(q_mul(c.kp, e_p, FRAC16), "P")
         t_i = chk(q_mul(c.ki_ts, e, c.ki_frac), "t_i")
         t_da = chk(q_mul(c.kd_a, self.D, c.ad_frac), "t_da")
         t_db = chk(q_mul(c.kd_b, dy, FRAC16), "t_db")
@@ -135,18 +173,30 @@ class PidFixedChannel:
         D = chk(q_sub(t_da, t_db), "D")
         I_c = chk(q_add(self.I, t_i), "I_c")
         pd = chk(q_add(P, D), "pd")
-        v = chk(q_add(pd, I_c), "v")
+        pdf = chk(q_add(pd, x.ff), "pdf") if x.ff_en else pd      # c'. (FF)
+        v = chk(q_add(pdf, I_c), "v")
         # d. anti-windup (clamping / conditional integration) và giới hạn đầu ra
         freeze = self.aw_en and ((v > c.out_max and e > 0) or (v < c.out_min and e < 0))
         I_new = self.I if freeze else clamp(I_c, c.i_min, c.i_max)
-        u_sum = chk(q_add(pd, I_new), "u_sum")
-        u = clamp(u_sum, c.out_min, c.out_max)
+        u_sum = chk(q_add(pdf, I_new), "u_sum")
+        u_c = clamp(u_sum, c.out_min, c.out_max)
+        # d'. (SLEW) giới hạn |u - u_prev| <= R; không áp dụng ở lần FIRST
+        if x.slew_en and not self.first:
+            s_lo = chk(q_sub(self.u_prev, x.slew_r), "s_lo")
+            s_hi = chk(q_add(self.u_prev, x.slew_r), "s_hi")
+            u = clamp(u_c, s_lo, s_hi)
+        else:
+            s_lo = s_hi = None
+            u = u_c
 
-        flags = (FLAG_SAT if u != u_sum else 0) | (FLAG_AWF if freeze else 0) | (FLAG_OVF if ovf else 0)
+        flags = (FLAG_SAT if u_c != u_sum else 0) | (FLAG_AWF if freeze else 0) | (FLAG_OVF if ovf else 0)             | (FLAG_SLW if u != u_c else 0)
         trace = {"e": e, "dy": dy, "P": P, "t_i": t_i, "t_da": t_da, "t_db": t_db, "D": D,
                  "I_c": I_c, "pd": pd, "v": v, "I_new": I_new, "u": u,
-                 "flags": flags, "ovf_ops": ovf, "first": self.first}
+                 "flags": flags, "ovf_ops": ovf, "first": self.first,
+                 # v1.1 (bằng giá trị v1.0 tương ứng khi tính năng tắt)
+                 "rw": rw, "e_p": e_p, "pdf": pdf, "u_sum": u_sum, "u_c": u_c, "s_lo": s_lo, "s_hi": s_hi}
         self.I, self.D, self.y_prev, self.e_prev, self.first = I_new, D, y, e, False
+        self.u_prev = u
         self.last = trace
         return u, trace
 

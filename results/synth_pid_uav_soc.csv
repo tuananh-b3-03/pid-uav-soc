@@ -1,0 +1,2 @@
+revision,fitter_status,quartus,alms,registers,dsp_blocks,dsp_available,mem_bits,fmax_slow85_mhz,rfmax_slow85_mhz,fmax_slow0_mhz,rfmax_slow0_mhz,worst_setup_slack_ns,worst_hold_slack_ns,req04_fmax_ok,req03_dsp_ok,latch_warnings,latch_loopvar_warnings,inferred_latches,multi_driver_msgs,map_warnings,pid_alms,pid_regs,pid_dsp,core_alms,core_regs,core_dsp,qmul_alms,qmul_regs,qmul_dsp
+pid_uav_soc,Successful,25.1std.0 Build 1129 10/21/2025 SC Lite Edition,3645,4004,3,112,262144,66.26,66.26,66.62,66.62,4.907,0.167,1,1,0,1,0,0,12,1880.8,2227,3,706.1,423,3,48.8,40,3

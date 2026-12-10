@@ -1,0 +1,7 @@
+scope,sw_bench,sw_variant,sw_cycles_mean,sw_cycles_max,hw_cycles_mean,hw_cycles_max,speedup_mean,speedup_worst,sw_load_pct_at_1kHz,hw_load_pct_at_1kHz
+3 kênh,PID3_F32,float soft-float,7276,9668,69,69,105.4,140.1,19.336,0.138
+3 kênh,PID3_I64,Q16.16 int64 (__muldi3),4881,10131,69,69,70.7,146.8,20.262,0.138
+3 kênh,PID3_SA,Q16.16 shift-add,3316,5719,69,69,48.1,82.9,11.438,0.138
+1 kênh,PID1_F32,float soft-float,2463,3272,26,26,94.7,125.8,6.544,0.052
+1 kênh,PID1_I64,Q16.16 int64 (__muldi3),1620,3366,26,26,62.3,129.5,6.732,0.052
+1 kênh,PID1_SA,Q16.16 shift-add,1084,1889,26,26,41.7,72.7,3.778,0.052

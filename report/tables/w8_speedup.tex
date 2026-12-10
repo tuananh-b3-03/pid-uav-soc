@@ -1,0 +1,21 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Tăng tốc của PID Engine so với PID phần mềm trên cùng lõi RV32I}
+\label{tab:w8-speedup}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrrrrr}
+\toprule
+Phạm vi & Biến thể phần mềm & SW mean & SW max & HW & Tăng tốc mean & Tăng tốc ca xấu & Tải SW (\%) & Tải HW (\%) \\
+\midrule
+3 kênh & float soft-float & 7276 & 9668 & 69 & ×105.4 & ×140.1 & 19.3 & 0.138 \\
+3 kênh & Q16.16 int64 (\_\_muldi3) & 4881 & 10131 & 69 & ×70.7 & ×146.8 & 20.3 & 0.138 \\
+3 kênh & Q16.16 shift-add & 3316 & 5719 & 69 & ×48.1 & ×82.9 & 11.4 & 0.138 \\
+1 kênh & float soft-float & 2463 & 3272 & 26 & ×94.7 & ×125.8 & 6.5 & 0.052 \\
+1 kênh & Q16.16 int64 (\_\_muldi3) & 1620 & 3366 & 26 & ×62.3 & ×129.5 & 6.7 & 0.052 \\
+1 kênh & Q16.16 shift-add & 1084 & 1889 & 26 & ×41.7 & ×72.7 & 3.8 & 0.052 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

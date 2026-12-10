@@ -1,0 +1,15 @@
+cycle,unit,op,ready,deps,desc
+0,ALU,e,1,,e = SP − MEAS
+0,MUL,t_da,2,,t_da = KD_A·D_STATE >> 31
+1,ALU,dy,2,e,dy = FIRST ? 0 : D_SRC ? MEAS − Y_PREV : E_PREV − e
+1,MUL,P,3,e,P = KP·e >> 16
+2,MUL,t_db,4,dy,t_db = KD_B·dy >> 16
+3,MUL,t_i,5,e,t_i = KI_TS·e >> 31
+4,ALU,D,5,t_da t_db,D = t_da − t_db
+5,ALU,I_c,6,t_i,I_c = I_STATE + t_i
+6,ALU,pd,7,P D,pd = P + D
+7,ALU,v,8,pd I_c,v = pd + I_c
+8,CMP,frz,9,v e,frz = AW_EN ∧ ((v > OUT_MAX ∧ e > 0) ∨ (v < OUT_MIN ∧ e < 0))
+9,CMP,I_new,10,frz I_c,"I_new = frz ? I_STATE : clamp(I_c, I_MIN, I_MAX)"
+10,ALU,u_sum,11,pd I_new,u_sum = pd + I_new
+11,CMP,u,12,u_sum,"u = clamp(u_sum, OUT_MIN, OUT_MAX); commit state"

@@ -63,7 +63,11 @@
 module soc_top #(
     parameter IMEM_INIT_FILE = "firmware.hex",
     parameter CLK_FREQ_HZ    = 50_000_000,
-    parameter UART_BAUD      = 115_200
+    parameter UART_BAUD      = 115_200,
+    // IMEM size = 2^IMEM_AW words. 12 = 16 KB (FPGA build, default).
+    // 13 = 32 KB is for simulation only (sw/link_sim32k.ld), used to measure the
+    // soft-float baseline, which does not fit 16 KB. Never set 13 in Quartus.
+    parameter IMEM_AW        = 12
 )(
     input  wire       clk,            // 50 MHz (DE10-Standard CLOCK_50)
     input  wire       rst_n,          // active-low reset (e.g. KEY[0])
@@ -119,7 +123,7 @@ module soc_top #(
     //==========================================================================
     // Address decoder
     //==========================================================================
-    wire sel_imem = (dmem_addr[31:14] == 18'h00000);       // 0x0000_0000 +16K
+    wire sel_imem = (dmem_addr[31:IMEM_AW+2] == {(30-IMEM_AW){1'b0}}); // 0x0000_0000 +16K (IMEM_AW = 12)
     wire sel_dmem = (dmem_addr[31:14] == 18'h00004);       // 0x0001_0000 +16K
     wire sel_pid  = (dmem_addr[31:8]  == 24'h000200);      // 0x0002_0000 +256
     wire sel_io   = (dmem_addr[31:8]  == 24'h000201);      // 0x0002_0100 +256
@@ -163,12 +167,12 @@ module soc_top #(
 
     imem #(
         .INIT_FILE  (IMEM_INIT_FILE),
-        .ADDR_WIDTH (12)
+        .ADDR_WIDTH (IMEM_AW)
     ) u_imem (
         .clk     (clk),
-        .i_addr  (imem_addr[13:2]),
+        .i_addr  (imem_addr[IMEM_AW+1:2]),
         .i_rdata (imem_rdata),
-        .d_addr  (dmem_addr[13:2]),
+        .d_addr  (dmem_addr[IMEM_AW+1:2]),
         .d_rdata (imem_d_rdata)
     );
 

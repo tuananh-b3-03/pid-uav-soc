@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Kiểm thử đơn vị các khối số học (ModelSim, vector từ Golden Model)}
+\label{tab:w5-unit}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrll}
+\toprule
+Testbench & Vector & Sai khác & Ghi chú & Kết quả \\
+\midrule
+tb\_q\_mul & 206450 & 0 & 30033 chu kỳ trống xen kẽ, lỗi độ trễ 0 & PASS \\
+tb\_sat\_add & 102450 & 0 & 11396 ca tràn & PASS \\
+tb\_clamp\_cmp & 53675 & 0 & 17199 ca dưới, 16564 ca trên & PASS \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

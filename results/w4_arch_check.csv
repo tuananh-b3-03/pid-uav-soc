@@ -1,0 +1,4 @@
+scenario,channels,steps,mismatch,trace_mismatch,cycle_last_min,cycle_last_max,status_polls_max
+closed_loop_3ch,0+1+2,2400,0,0,36,36,37
+closed_loop_3ch_overlap,0+1+2,2400,0,0,25,25,26
+all_vectors,0,12571,0,0,12,12,13

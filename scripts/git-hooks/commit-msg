@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# commit-msg hook (OWNER: Opus) — enables CLAUDE.md 3b rules mechanically. Install once:
+#     git config core.hooksPath scripts/git-hooks
+# 1. Anti-cheat: a commit must not MODIFY an existing testbench (tb/*.v|sv) or golden model / test (model/*.py)
+#    together with RTL.
+#    (Adding a new tb next to its new module is allowed.) Override tag in the message: [tb+rtl]
+# 2. At most 5 commits touching rtl/ since the last Questa PASS (.ai_workspace/last_questa.sha, written by
+#    scripts/questa_suite.sh). The 6th is refused. Override tag: [no-questa]
+MSG="$(cat "$1")"
+STAGED_M="$(git diff --cached --name-only --diff-filter=M)"
+STAGED="$(git diff --cached --name-only)"
+
+tb_mod=$(echo "$STAGED_M" | grep -E '^tb/.*\.(v|sv)$|^model/[^/]*\.py$' || true)
+rtl=$(echo "$STAGED" | grep -E '^rtl/.*\.(v|sv|vh)$' || true)
+if [ -n "$tb_mod" ] && [ -n "$rtl" ] && ! echo "$MSG" | grep -qF '[tb+rtl]'; then
+    echo "commit-msg: testbench/golden model MODIFIED together with RTL (CLAUDE.md anti-cheat rule):" >&2
+    echo "$tb_mod" | sed 's/^/  tb : /' >&2
+    echo "$rtl" | sed 's/^/  rtl: /' >&2
+    echo "Split into two commits, or add [tb+rtl] to the message if it is intended (say why)." >&2
+    exit 1
+fi
+
+if [ -n "$rtl" ]; then
+    ROOT="$(git rev-parse --show-toplevel)"
+    MARK="$ROOT/.ai_workspace/last_questa.sha"
+    if [ -f "$MARK" ] && git cat-file -e "$(cat "$MARK")" 2>/dev/null; then
+        n=$(git rev-list --count "$(cat "$MARK")"..HEAD -- rtl/)
+        if [ "$n" -ge 5 ] && ! echo "$MSG" | grep -qF '[no-questa]'; then
+            echo "commit-msg: $n RTL commits since the last Questa PASS ($(cut -c1-8 "$MARK")); this would be #$((n+1))." >&2
+            echo "Run: bash scripts/questa_suite.sh <tag>   (or add [no-questa] to the message)" >&2
+            exit 1
+        fi
+        [ "$n" -ge 3 ] && echo "commit-msg: note — $n RTL commits since the last Questa PASS (limit 5)." >&2
+    else
+        echo "commit-msg: note — no Questa PASS recorded yet (.ai_workspace/last_questa.sha)." >&2
+    fi
+fi
+exit 0

@@ -1,0 +1,18 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{HIL fixed-point trên 81 plant ($J$, $\tau_m$, $k_u$ × 0.5 / 1 / 1.5), gain nạp qua thanh ghi}
+\label{tab:w11-sweep}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrrrrrrr}
+\toprule
+Trục & Plant & Gain tune lại & Đạt chỉ tiêu & Trùng kết luận float & $\max|\Delta|$ rise (ms) & $\max|\Delta|$ vọt lố (\%) & $\max|\Delta|$ settle (ms) & Bước OVF & $\max|u|$ \\
+\midrule
+roll & 27 & 9 & 27 & 27 & 0.0 & 0.0 & 0.0 & 0 & 500 \\
+pitch & 27 & 8 & 27 & 27 & 0.0 & 0.0 & 1.0 & 0 & 500 \\
+yaw & 27 & 12 & 27 & 27 & 0.0 & 0.0 & 1.0 & 0 & 500 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

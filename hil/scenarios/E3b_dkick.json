@@ -1,0 +1,56 @@
+{
+  "id": "E3b",
+  "title": "Setpoint nhảy bậc, D theo sai lệch (D_SRC = 0): có derivative kick",
+  "t_end": 0.3,
+  "noise": false,
+  "seed": 1,
+  "metric": "dkick",
+  "aw_en": [
+    1,
+    1,
+    1
+  ],
+  "d_on_meas": [
+    0,
+    0,
+    0
+  ],
+  "axes": {
+    "roll": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.05,
+          50.0
+        ]
+      ]
+    },
+    "pitch": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.05,
+          50.0
+        ]
+      ]
+    },
+    "yaw": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.05,
+          30.0
+        ]
+      ]
+    }
+  }
+}

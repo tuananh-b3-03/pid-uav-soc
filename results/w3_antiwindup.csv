@@ -1,0 +1,8 @@
+method,impl,t_exit_sat_ms,overshoot_pct,t_settle_2pct_ms,max_abs_dw_vs_float_dps
+none,float,385.0,965.8,>1850 (chưa ổn định),
+limit,float,202.0,17.3,1361.0,
+clamp,float,193.0,0.0,1353.0,
+backcalc,float,185.0,0.0,>1850 (chưa ổn định),
+none,fixed_Q16.16,385.0,965.8,>1850 (chưa ổn định),0.0093
+limit,fixed_Q16.16,202.0,17.3,1361.0,0.0049
+clamp,fixed_Q16.16,193.0,0.0,1353.0,0.0047

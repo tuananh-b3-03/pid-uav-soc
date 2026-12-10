@@ -1,0 +1,6 @@
+scenario,backend,steps,mismatch,errors,first_mismatch,cyc_min,cyc_max,cyc_mean,metrics,wall_s
+E1,sim,800,0,0,,91,91,91.0,"{""roll"": ""rise 35 ms, OS 4.5 %, settle 49 ms -> ĐẠT"", ""pitch"": ""rise 33 ms, OS 4.4 %, settle 48 ms -> ĐẠT"", ""yaw"": ""rise 52 ms, OS 5.4 %, settle 206 ms -> ĐẠT"", ""spec4"": ""ĐẠT""}",127.6
+E2a,sim,2500,0,0,,91,91,91.0,"{""axis"": ""roll"", ""t_exit_ms"": 193.0, ""overshoot_pct"": 0.0, ""t_settle_ms"": 1353.0, ""sat_ms"": 793}",384.2
+E2b,sim,2500,0,0,,91,91,91.0,"{""axis"": ""roll"", ""t_exit_ms"": 202.0, ""overshoot_pct"": 17.3, ""t_settle_ms"": 1361.0, ""sat_ms"": 802}",376.3
+E3a,sim,300,0,0,,91,91,91.0,"{""roll"": {""u_before"": 0.0, ""u_step"": 260.5, ""du_step"": 260.5, ""sat_step"": 0}, ""pitch"": {""u_before"": 0.0, ""u_step"": 440.9, ""du_step"": 440.9, ""sat_step"": 0}, ""yaw"": {""u_before"": 0.0, ""u_step"": 500.0, ""du_step"": 500.0, ""sat_step"": 1}}",47.0
+E3b,sim,300,0,0,,91,91,91.0,"{""roll"": {""u_before"": 0.0, ""u_step"": 500.0, ""du_step"": 500.0, ""sat_step"": 1}, ""pitch"": {""u_before"": 0.0, ""u_step"": 500.0, ""du_step"": 500.0, ""sat_step"": 1}, ""yaw"": {""u_before"": 0.0, ""u_step"": 500.0, ""du_step"": 500.0, ""sat_step"": 1}}",47.1

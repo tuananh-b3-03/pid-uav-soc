@@ -1,0 +1,21 @@
+item,what,sim,board,verdict
+F7 (pid_test.c),HW3 (cycles_min/cycles_mean/cycles_max/selfcheck_err),69/69/69/0,69/69/69/0,TRÙNG
+F7 (pid_test.c),HW1 (cycles_min/cycles_mean/cycles_max/selfcheck_err),26/26/26/0,26/26/26/0,TRÙNG
+F7 (pid_test.c),HW3_WR (cycles_min/cycles_mean/cycles_max/selfcheck_err),18/18/18/0,18/18/18/0,TRÙNG
+F7 (pid_test.c),HW3_WAIT (cycles_min/cycles_mean/cycles_max/selfcheck_err),43/43/43/0,43/43/43/0,TRÙNG
+F7 (pid_test.c),HW3_RD (cycles_min/cycles_mean/cycles_max/selfcheck_err),14/14/14/0,14/14/14/0,TRÙNG
+SW baseline,MUL_I64 (cycles_min/cycles_mean/cycles_max/selfcheck_err),52/260/780/0,52/260/780/0,TRÙNG
+SW baseline,MUL_SA (cycles_min/cycles_mean/cycles_max/selfcheck_err),11/168/384/0,11/168/384/0,TRÙNG
+SW baseline,PID1_I64 (cycles_min/cycles_mean/cycles_max/selfcheck_err),431/1620/3366/0,431/1620/3366/0,TRÙNG
+SW baseline,PID3_I64 (cycles_min/cycles_mean/cycles_max/selfcheck_err),1326/4881/10131/0,1326/4881/10131/0,TRÙNG
+SW baseline,PID1_SA (cycles_min/cycles_mean/cycles_max/selfcheck_err),235/1084/1889/0,235/1084/1889/0,TRÙNG
+SW baseline,PID3_SA (cycles_min/cycles_mean/cycles_max/selfcheck_err),738/3316/5719/0,738/3316/5719/0,TRÙNG
+HIL,E1: r/y/u từng bước; CYC board 88,800 bước,"800 bước, 0 bước khác",TRÙNG
+HIL,E2a: r/y/u từng bước; CYC board 88,2500 bước,"2500 bước, 0 bước khác",TRÙNG
+HIL,E2b: r/y/u từng bước; CYC board 88,2500 bước,"2500 bước, 0 bước khác",TRÙNG
+HIL,E3a: r/y/u từng bước; CYC board 88,300 bước,"300 bước, 0 bước khác",TRÙNG
+HIL,E3b: r/y/u từng bước; CYC board 88,300 bước,"300 bước, 0 bước khác",TRÙNG
+HIL,E4: r/y/u từng bước; CYC board 88,1000 bước,"1000 bước, 0 bước khác",TRÙNG
+HIL,S01: r/y/u từng bước; CYC board 88,800 bước,"800 bước, 0 bước khác",TRÙNG
+HIL,S14: r/y/u từng bước; CYC board 88,800 bước,"800 bước, 0 bước khác",TRÙNG
+HIL,S27: r/y/u từng bước; CYC board 88,800 bước,"800 bước, 0 bước khác",TRÙNG

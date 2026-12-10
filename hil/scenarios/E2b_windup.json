@@ -1,0 +1,63 @@
+{
+  "id": "E2b",
+  "title": "Bão hòa kéo dài, anti-windup TẮT (chỉ giới hạn I, AW_EN = 0); kịch bản w3_antiwindup.py",
+  "t_end": 2.5,
+  "noise": false,
+  "seed": 1,
+  "metric": "antiwindup",
+  "metric_axis": "roll",
+  "aw_en": [
+    0,
+    0,
+    0
+  ],
+  "d_on_meas": [
+    1,
+    1,
+    1
+  ],
+  "axes": {
+    "roll": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.05,
+          100.0
+        ]
+      ],
+      "dist_frac": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.05,
+          -1.2
+        ],
+        [
+          0.65,
+          -0.3
+        ]
+      ]
+    },
+    "pitch": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    },
+    "yaw": {
+      "r": [
+        [
+          0.0,
+          0.0
+        ]
+      ]
+    }
+  }
+}

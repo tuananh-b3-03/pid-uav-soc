@@ -1,0 +1,8 @@
+id,file,mutation,verdict,tb_pid_mmio,tb_pid_core,tb_pid_mmio_errors,tb_pid_core_errors,compile_errors
+M0,-,baseline (không sửa) — phải PASS,OK,PASS,PASS,,,
+M1,q_mul,bỏ số hạng làm tròn +2^(sh-1) của bộ nhân,BỊ GIẾT,PASS,FAIL,,out_err=33125 work_err=37512,
+M2,pid_core,"đảo thứ tự cộng: pd = P + I_c, v = pd + D (thay vì pd = P + D, v = pd + I_c)",BỊ GIẾT,PASS,FAIL,,out_err=17011 flag_err=1992 work_err=34536,
+M3,pid_core,bỏ điều kiện e > 0 của frz (đóng băng mọi khi v > OUT_MAX),BỊ GIẾT,PASS,FAIL,,out_err=12951 flag_err=2268 work_err=13164,
+M4,pid_core,mất bypass ở s4: D đọc w_tdb (giá trị cũ) thay vì q_y,BỊ GIẾT,FAIL,FAIL,failed=1,out_err=39454 flag_err=12454 work_err=39754,
+M5,pid_core,OVF không tính tràn của bộ nhân,BỊ GIẾT,PASS,FAIL,,flag_err=6324,
+M6,pid_mmio,ghi khi BUSY không bật WERR,BỊ GIẾT,FAIL,PASS,failed=1,,

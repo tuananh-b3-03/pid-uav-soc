@@ -1,0 +1,6 @@
+bench,scope,cycles_min,cycles_mean,cycles_max,n,selfcheck_err,time_max_us,cpu_load_pct_at_1kHz,source
+HW3,3 kênh,69,69,69,64,0,1.38,0.138,modelsim
+HW1,1 kênh,26,26,26,64,0,0.52,0.052,modelsim
+HW3_WR,3 kênh: ghi input + START,18,18,18,64,0,0.36,,modelsim
+HW3_WAIT,3 kênh: chờ DONE,43,43,43,64,0,0.86,,modelsim
+HW3_RD,3 kênh: đọc OUT,14,14,14,64,0,0.28,,modelsim

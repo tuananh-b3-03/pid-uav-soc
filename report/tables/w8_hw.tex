@@ -1,0 +1,20 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Chu kỳ CPU end-to-end một vòng PID Engine (firmware \texttt{pid\_test.c}, 64 bước, 50~MHz)}
+\label{tab:w8-hw}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrrrr}
+\toprule
+Phép đo & Phạm vi & min & mean & max & max (\si{\micro\second}) & Tải CPU 1~kHz (\%) & Lỗi \\
+\midrule
+HW3 & 3 kênh & 69 & 69 & 69 & 1.38 & 0.138 & 0 \\
+HW1 & 1 kênh & 26 & 26 & 26 & 0.52 & 0.052 & 0 \\
+HW3\_WR & 3 kênh: ghi input + START & 18 & 18 & 18 & 0.36 & -- & 0 \\
+HW3\_WAIT & 3 kênh: chờ DONE & 43 & 43 & 43 & 0.86 & -- & 0 \\
+HW3\_RD & 3 kênh: đọc OUT & 14 & 14 & 14 & 0.28 & -- & 0 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

@@ -1,0 +1,23 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{So sánh vi kiến trúc (số chu kỳ từ mô hình lập lịch)}
+\label{tab:w4-arch}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lrrrrrrll}
+\toprule
+Kiến trúc & MUL & ALU & CMP & Trễ nhân & 1 kênh & 3 kênh & REQ-01 & REQ-03 \\
+\midrule
+1 MUL, 1 ALU, 1 CMP, tuần tự & 1 & 1 & 1 & 1 & 11 & 33 & đạt & đạt \\
+1 MUL, 1 ALU, 1 CMP, tuần tự & 1 & 1 & 1 & 2 & 12 & 36 & đạt & đạt \\
+1 MUL, 1 ALU, 1 CMP, tuần tự & 1 & 1 & 1 & 3 & 13 & 39 & đạt & đạt \\
+1 MUL, 1 ALU, 1 CMP, gối kênh & 1 & 1 & 1 & 1 & 11 & 25 & đạt & đạt \\
+1 MUL, 1 ALU, 1 CMP, gối kênh & 1 & 1 & 1 & 2 & 12 & 25 & đạt & đạt \\
+1 MUL, 1 ALU, 1 CMP, gối kênh & 1 & 1 & 1 & 3 & 13 & 26 & đạt & đạt \\
+4 MUL, 2 ALU, 1 CMP, tuần tự & 4 & 2 & 1 & 2 & 11 & 33 & đạt & không \\
+12 MUL, 6 ALU, 3 CMP, 3 kênh song song & 12 & 6 & 3 & 2 & 11 & 11 & đạt & không \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

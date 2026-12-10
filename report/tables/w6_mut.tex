@@ -1,0 +1,22 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{Hồi quy đột biến RTL: mỗi đột biến sửa đúng một chỗ, phải bị ít nhất một testbench bắt}
+\label{tab:w6-mut}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llp{7.2cm}lll}
+\toprule
+ID & File & Đột biến & tb\_pid\_core & tb\_pid\_mmio & Kết quả \\
+\midrule
+M0 & - & baseline (không sửa) — phải PASS & PASS & PASS & OK \\
+M1 & q\_mul & bỏ số hạng làm tròn +2\textasciicircum{}(sh-1) của bộ nhân & FAIL & PASS & BỊ GIẾT \\
+M2 & pid\_core & đảo thứ tự cộng: pd = P + I\_c, v = pd + D (thay vì pd = P + D, v = pd + I\_c) & FAIL & PASS & BỊ GIẾT \\
+M3 & pid\_core & bỏ điều kiện e $>$ 0 của frz (đóng băng mọi khi v $>$ OUT\_MAX) & FAIL & PASS & BỊ GIẾT \\
+M4 & pid\_core & mất bypass ở s4: D đọc w\_tdb (giá trị cũ) thay vì q\_y & FAIL & FAIL & BỊ GIẾT \\
+M5 & pid\_core & OVF không tính tràn của bộ nhân & FAIL & PASS & BỊ GIẾT \\
+M6 & pid\_mmio & ghi khi BUSY không bật WERR & PASS & FAIL & BỊ GIẾT \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

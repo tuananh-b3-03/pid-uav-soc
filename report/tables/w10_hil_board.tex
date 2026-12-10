@@ -1,0 +1,23 @@
+% SINH TỰ ĐỘNG bởi report/scripts/make_tables.py — không sửa tay
+\begin{table}[ht]
+\centering
+\small
+\caption{HIL trên board DE10-Standard (115\,200 baud, lock-step, so từng khung với Golden)}
+\label{tab:w10-hil-board}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llrrrrr}
+\toprule
+Kịch bản & Nội dung & Bước & Mismatch & Lỗi & CYC/bước & Thời gian (s) \\
+\midrule
+E1 & Step 3 trục + nhiễu tải, nhiễu gyro & 800 & 0 & 0 & 88.0 & 4.6 \\
+E2a & Bão hòa kéo dài, AW\_EN = 1 & 2500 & 0 & 0 & 88.0 & 15.0 \\
+E2b & Bão hòa kéo dài, AW\_EN = 0 & 2500 & 0 & 0 & 88.0 & 14.2 \\
+E3a & Setpoint nhảy bậc, D\_SRC = 1 & 300 & 0 & 0 & 88.0 & 1.7 \\
+E3b & Setpoint nhảy bậc, D\_SRC = 0 & 300 & 0 & 0 & 88.0 & 1.7 \\
+E4 & Đổi gain giữa chuyến bay (CFG\_LIVE) & 1000 & 0 & 0 & 88.0 & 5.7 \\
+E5 & Bay dài 30 s, nhiễu ngẫu nhiên & 30000 & 0 & 0 & 88.0 & 170.2 \\
+Tổng &  & 37400 & 0 & 0 &  & 213.1 \\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}

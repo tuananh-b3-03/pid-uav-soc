@@ -1,0 +1,9 @@
+bench,variant,scope,cycles_min,cycles_mean,cycles_max,n,selfcheck_err,time_max_us,cpu_load_pct_at_1kHz,source
+MUL_I64,Q16.16 int64 (__muldi3),1 phép nhân,52,260,780,64,0,15.6,,modelsim_imem32k
+MUL_SA,Q16.16 shift-add,1 phép nhân,11,168,384,64,0,7.68,,modelsim_imem32k
+PID1_I64,Q16.16 int64 (__muldi3),1 kênh,431,1620,3366,64,0,67.32,,modelsim_imem32k
+PID3_I64,Q16.16 int64 (__muldi3),3 kênh,1326,4881,10131,64,0,202.62,20.262,modelsim_imem32k
+PID1_SA,Q16.16 shift-add,1 kênh,235,1084,1889,64,0,37.78,,modelsim_imem32k
+PID3_SA,Q16.16 shift-add,3 kênh,738,3316,5719,64,0,114.38,11.438,modelsim_imem32k
+PID1_F32,float soft-float,1 kênh,868,2463,3272,64,,65.44,,modelsim_imem32k
+PID3_F32,float soft-float,3 kênh,2637,7276,9668,64,,193.36,19.336,modelsim_imem32k

@@ -1,0 +1,6 @@
+rtl/pid/q_mul.v
+rtl/pid/sat_addsub.v
+rtl/pid/clamp_cmp.v
+rtl/pid/pid_core.v
+rtl/pid/pid_mmio.v
+rtl/pid/pid_regs.vh

@@ -1,0 +1,15 @@
+
+PIDTEST F7
+bench,min,mean,max,n,err
+HW3,69,69,69,64,0
+HW1,26,26,26,64,0
+HW3_WR,18,18,18,64,0
+HW3_WAIT,43,43,43,64,0
+HW3_RD,14,14,14,64,0
+status_err,0
+cycle_last_3ch,36
+cycle_last_1ch,12
+cycle_last_bad,0
+overhead_pair,1
+PIDTEST PASS
+END
